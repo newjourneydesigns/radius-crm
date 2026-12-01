@@ -13,7 +13,9 @@ const openSans = Open_Sans({
   display: 'swap',
 });
 
-const TOOLKIT_PUBLIC_URL = 'https://circlestoolkit.netlify.app';
+// Canonical public address for link previews — follows LEADER_TOOLKIT_HOST so
+// shared links show the Valley Creek Toolkit domain once it's switched over.
+const TOOLKIT_PUBLIC_URL = `https://${process.env.LEADER_TOOLKIT_HOST || 'circlestoolkit.netlify.app'}`;
 const TOOLKIT_OG_IMAGE_URL = `${TOOLKIT_PUBLIC_URL}/circles-toolkit-og.png?v=1`;
 
 // Override the dark root theme-color with brand green for the whole segment so

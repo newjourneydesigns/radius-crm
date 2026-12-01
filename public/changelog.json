@@ -3,6 +3,17 @@
     "date": "2026-12-02",
     "date_display": "December 2, 2026",
     "date_iso": "2026-12-02",
+    "id": "circles-toolkit-valley-creek-domain",
+    "type": "improvement",
+    "category": "Circles Toolkit",
+    "page": "/circle-leader-toolkit",
+    "description": "The Circles Toolkit now also opens at circles.valleycreektoolkit.com. Sign-in works the same way, and existing links on vccradius.netlify.app and circlestoolkit.netlify.app keep working.",
+    "version": "2.61.0"
+  },
+  {
+    "date": "2026-12-02",
+    "date_display": "December 2, 2026",
+    "date_iso": "2026-12-02",
     "id": "circle-reporting-export-notes-fix",
     "type": "fix",
     "category": "Circle Reporting",

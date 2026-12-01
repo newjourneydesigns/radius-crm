@@ -21,6 +21,9 @@
 // Kept as local literals (not imported from the toolkit `paths` modules) so the
 // Netlify function bundle stays free of any Next.js-side imports.
 const DEFAULT_LEADER_TOOLKIT_HOST = 'circlestoolkit.netlify.app';
+// The circlestoolkit site's custom domain. Once it is the site's primary domain,
+// Netlify's URL becomes this, so it must count as a toolkit host here too.
+const VC_LEADER_TOOLKIT_HOST = 'circles.valleycreektoolkit.com';
 const DEFAULT_TEAMS_TOOLKIT_HOST = 'teamstoolkit.netlify.app';
 const DEFAULT_STUDENT_TOOLKIT_HOST = 'studentstoolkit.netlify.app';
 
@@ -30,6 +33,8 @@ export function scheduledFunctionsDisabled(): boolean {
   const selfUrl = process.env.URL || '';
   const toolkitHosts = [
     process.env.LEADER_TOOLKIT_HOST || DEFAULT_LEADER_TOOLKIT_HOST,
+    DEFAULT_LEADER_TOOLKIT_HOST,
+    VC_LEADER_TOOLKIT_HOST,
     process.env.TEAMS_TOOLKIT_HOST || DEFAULT_TEAMS_TOOLKIT_HOST,
     process.env.STUDENT_TOOLKIT_HOST || DEFAULT_STUDENT_TOOLKIT_HOST,
   ];

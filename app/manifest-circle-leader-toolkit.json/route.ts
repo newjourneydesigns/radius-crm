@@ -21,6 +21,7 @@
 
 import { NextResponse } from 'next/server';
 import { verifySessionToken } from '../../lib/leader-tokens';
+import { isToolkitHostName } from '../../lib/circle-leader-toolkit/paths';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,8 +35,7 @@ const ICONS = [
 export async function GET(req: Request) {
   const url = new URL(req.url);
   const host = req.headers.get('host') || '';
-  const toolkitHost = process.env.LEADER_TOOLKIT_HOST;
-  const onDedicatedHost = !!toolkitHost && host === toolkitHost;
+  const onDedicatedHost = isToolkitHostName(host);
 
   // Where the toolkit's own sign-in router lives on this host.
   const toolkitRoot = onDedicatedHost ? '/' : '/circle-leader-toolkit/';

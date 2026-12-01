@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import { DEFAULT_LEADER_TOOLKIT_HOST, TOOLKIT_PREFIX } from './lib/circle-leader-toolkit/paths';
+import { isToolkitHostName, TOOLKIT_PREFIX } from './lib/circle-leader-toolkit/paths';
 import { DEFAULT_TEAMS_TOOLKIT_HOST, TEAMS_TOOLKIT_PREFIX } from './lib/teams-toolkit/paths';
 import { isTeamsToolkitEnabled } from './lib/teams-toolkit/feature-flag';
 import { DEFAULT_STUDENT_TOOLKIT_HOST, STUDENT_TOOLKIT_PREFIX } from './lib/student-toolkit/paths';
@@ -66,15 +66,15 @@ function rewriteToolkitHost(request: NextRequest, prefix: string, apiPrefix: str
 }
 
 export function middleware(request: NextRequest) {
-  const toolkitHost = process.env.LEADER_TOOLKIT_HOST || DEFAULT_LEADER_TOOLKIT_HOST;
   const teamsToolkitHost = process.env.TEAMS_TOOLKIT_HOST || DEFAULT_TEAMS_TOOLKIT_HOST;
   const studentToolkitHost = process.env.STUDENT_TOOLKIT_HOST || DEFAULT_STUDENT_TOOLKIT_HOST;
   const hostname = request.headers.get('host') || '';
 
   const pathname = request.nextUrl.pathname;
 
-  // Circle Leader Toolkit on its dedicated subdomain.
-  if (toolkitHost && hostname === toolkitHost) {
+  // Circle Leader Toolkit on any of its dedicated hosts (circlestoolkit.netlify.app,
+  // circles.valleycreektoolkit.com, or whatever LEADER_TOOLKIT_HOST names).
+  if (isToolkitHostName(hostname)) {
     return rewriteToolkitHost(request, TOOLKIT_PREFIX, '/api/circle-leader-toolkit/');
   }
 
