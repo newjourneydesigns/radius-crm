@@ -14,6 +14,7 @@ import {
   type OccurrenceRawPayload,
 } from '../../../lib/circleOccurrences';
 import { composeSubmittedNotes } from '../../../lib/circleNotes';
+import { fetchAllRows } from '../../../lib/campaigns/fetchAllRows';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -126,6 +127,19 @@ function getDB() {
     process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     { auth: { autoRefreshToken: false, persistSession: false } }
   );
+}
+
+type PageResult<T> = { data: T[] | null; error: { message: string } | null };
+
+// PostgREST caps every response at 1000 rows on this project, whatever .limit()
+// asks for, so a whole-semester range silently lost most of its occurrences.
+// Page through instead, keeping the { data, error } shape the callers expect.
+async function allRows<T>(page: (from: number, to: number) => PromiseLike<PageResult<T>>): Promise<PageResult<T>> {
+  try {
+    return { data: await fetchAllRows(page), error: null };
+  } catch (err) {
+    return { data: null, error: { message: err instanceof Error ? err.message : String(err) } };
+  }
 }
 
 function parseDate(value: string): Date {
@@ -628,18 +642,20 @@ export async function GET(request: Request) {
     if (alignedEnd < startDate) startDate = startOfWeekSunday(alignedEnd);
     endDate = alignedEnd;
 
-    let leadersQuery = db
-      .from('circle_leaders')
-      .select('id, name, circle_name, ccb_group_name, campus, circle_type, acpd, day, time, frequency, meeting_start_date, status, leader_type')
-      .order('name')
-      .limit(5000);
+    const { data: leaders, error: leadersError } = await allRows<LeaderRow>((from, to) => {
+      let leadersQuery = db
+        .from('circle_leaders')
+        .select('id, name, circle_name, ccb_group_name, campus, circle_type, acpd, day, time, frequency, meeting_start_date, status, leader_type')
+        .order('name')
+        .order('id');
 
-    if (campusFilter.length > 0) leadersQuery = leadersQuery.in('campus', campusFilter);
-    if (acpdFilter.length > 0) leadersQuery = leadersQuery.in('acpd', acpdFilter);
-    if (circleTypeFilter.length > 0) leadersQuery = leadersQuery.in('circle_type', circleTypeFilter);
-    if (statusFilter.length > 0) leadersQuery = leadersQuery.in('status', statusFilter);
+      if (campusFilter.length > 0) leadersQuery = leadersQuery.in('campus', campusFilter);
+      if (acpdFilter.length > 0) leadersQuery = leadersQuery.in('acpd', acpdFilter);
+      if (circleTypeFilter.length > 0) leadersQuery = leadersQuery.in('circle_type', circleTypeFilter);
+      if (statusFilter.length > 0) leadersQuery = leadersQuery.in('status', statusFilter);
 
-    const { data: leaders, error: leadersError } = await leadersQuery;
+      return leadersQuery.range(from, to);
+    });
     if (leadersError) throw leadersError;
 
     const leaderRows = (leaders ?? []) as LeaderRow[];
@@ -666,27 +682,31 @@ export async function GET(request: Request) {
     const selectedWeekEnd = addDays(selectedWeek, 6);
 
     const [occurrencesRes, submissionsRes, snapshotsRes] = await Promise.all([
-      db
+      allRows<OccurrenceRow>((from, to) => db
         .from('circle_meeting_occurrences')
         .select('id, leader_id, meeting_date, status, headcount, has_notes, topic, notes, prayer_requests, raw_payload, source')
         .in('leader_id', leaderIds)
         .gte('meeting_date', queryStart)
         .lte('meeting_date', queryEnd)
-        .limit(20000),
-      db
+        .order('id')
+        .range(from, to)),
+      allRows<SubmissionRow>((from, to) => db
         .from('circle_event_summaries')
         .select('id, leader_id, occurrence, did_not_meet, did_not_meet_reason, topic, notes, prayer_requests, info, dynamic_responses, attendee_ccb_ids, manual_attendees, status, reviewed_at')
         .in('leader_id', leaderIds)
         .gte('occurrence', `${queryStart}T00:00:00.000Z`)
         .lt('occurrence', `${addDays(queryEnd, 1)}T00:00:00.000Z`)
-        .limit(20000),
-      db
+        .order('id')
+        .range(from, to)),
+      allRows<SnapshotRow>((from, to) => db
         .from('event_summary_snapshots')
         .select('circle_leader_id, week_start_date, event_summary_state, ccb_event_scheduled, ccb_report_available, leader_status, campus, circle_type, acpd, meeting_day, meeting_frequency, meeting_time, meeting_start_date')
         .in('circle_leader_id', leaderIds)
         .gte('week_start_date', queryStart)
         .lte('week_start_date', startOfWeekSunday(queryEnd))
-        .limit(20000),
+        .order('week_start_date')
+        .order('circle_leader_id')
+        .range(from, to)),
     ]);
 
     if (occurrencesRes.error) throw occurrencesRes.error;
@@ -697,13 +717,15 @@ export async function GET(request: Request) {
     // leader-attribute columns. Fall back to the minimal set and default the
     // rest, so reporting still works before those migrations have run.
     if (snapshotsRes.error && /ccb_event_scheduled|ccb_report_available|leader_status|circle_type|acpd|campus|meeting_day|meeting_frequency|meeting_time|meeting_start_date/.test(snapshotsRes.error.message)) {
-      const fallback = await db
+      const fallback = await allRows<Pick<SnapshotRow, 'circle_leader_id' | 'week_start_date' | 'event_summary_state'>>((from, to) => db
         .from('event_summary_snapshots')
         .select('circle_leader_id, week_start_date, event_summary_state')
         .in('circle_leader_id', leaderIds)
         .gte('week_start_date', queryStart)
         .lte('week_start_date', startOfWeekSunday(queryEnd))
-        .limit(20000);
+        .order('week_start_date')
+        .order('circle_leader_id')
+        .range(from, to));
       if (fallback.error) throw fallback.error;
       snapshotRows = (fallback.data ?? []).map((row: any) => ({
         ...row,
@@ -735,13 +757,15 @@ export async function GET(request: Request) {
     // table and a failure here must not take the whole report down — an empty
     // set just means nothing is excluded.
     const manualSkipKeys = new Set<string>();
-    const skipsRes = await db
+    const skipsRes = await allRows<{ leader_id: number; week_start_date: string }>((from, to) => db
       .from('event_summary_week_skips')
       .select('leader_id, week_start_date')
       .in('leader_id', leaderIds)
       .gte('week_start_date', queryStart)
       .lte('week_start_date', startOfWeekSunday(queryEnd))
-      .limit(20000);
+      .order('week_start_date')
+      .order('leader_id')
+      .range(from, to));
     if (skipsRes.error) {
       console.warn('[circle-reporting] week skips read failed:', skipsRes.error.message);
     } else {
@@ -854,7 +878,7 @@ export async function GET(request: Request) {
     // range. Loaded on demand when someone opens the Compliance KPI, so the main
     // dashboard payload is unaffected.
     if (complianceDetailMode) {
-      const auditRes = await db
+      const auditRes = await allRows<{ leader_id: number; week_start_date: string; to_state: string; source: string; changed_at: string }>((from, to) => db
         .from('event_summary_state_audit')
         .select('leader_id, week_start_date, to_state, source, changed_at')
         .in('leader_id', leaderIds)
@@ -862,7 +886,10 @@ export async function GET(request: Request) {
         .gte('week_start_date', queryStart)
         .lte('week_start_date', startOfWeekSunday(queryEnd))
         .order('changed_at', { ascending: true })
-        .limit(20000);
+        .order('leader_id')
+        .order('week_start_date')
+        .order('to_state')
+        .range(from, to));
       if (auditRes.error) throw auditRes.error;
 
       // The earliest transition into a reported state is when that week's summary

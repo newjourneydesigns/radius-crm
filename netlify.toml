@@ -3,9 +3,11 @@
   command = "npm run build"
   # Skip a production build when a push only touched things that don't affect
   # the deployed app — DB migrations (run in Supabase) and docs. Exits 0 (skip)
-  # when nothing outside those paths changed; non-zero (build) otherwise. Falls
-  # back to building if the refs are missing (e.g. first deploy).
-  ignore = "git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- ':(exclude)docs/' ':(exclude)supabase/'"
+  # when nothing outside those paths changed; non-zero (build) otherwise.
+  # When Netlify has no build cache it sets CACHED_COMMIT_REF to COMMIT_REF, so
+  # the diff compared a commit with itself and canceled real app changes as
+  # "no content change". Build whenever there is no earlier commit to compare.
+  ignore = "[ -n \"$CACHED_COMMIT_REF\" ] && [ \"$CACHED_COMMIT_REF\" != \"$COMMIT_REF\" ] && git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- ':(exclude)docs/' ':(exclude)supabase/'"
 
 [build.environment]
   NODE_VERSION = "20.19.0"

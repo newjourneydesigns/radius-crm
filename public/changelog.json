@@ -3,6 +3,17 @@
     "date": "2026-12-02",
     "date_display": "December 2, 2026",
     "date_iso": "2026-12-02",
+    "id": "circle-reporting-full-semester-data",
+    "type": "fix",
+    "category": "Circle Reporting",
+    "page": "/circle-reporting",
+    "description": "Circle Reporting now counts every circle meeting in the date range you pick. Over a long range like a full semester, it was quietly reading only the first 1,000 meetings, so most CCB-reported weeks before November showed as No Summary, and their notes were missing from the export. The dashboard totals, the compliance numbers and Export CSV now cover the whole range: a Fall export went from about 800 weeks with notes to about 3,700.",
+    "version": "2.61.1"
+  },
+  {
+    "date": "2026-12-02",
+    "date_display": "December 2, 2026",
+    "date_iso": "2026-12-02",
     "id": "circles-toolkit-valley-creek-domain",
     "type": "improvement",
     "category": "Circles Toolkit",
