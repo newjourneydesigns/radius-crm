@@ -3,6 +3,17 @@
     "date": "2026-12-02",
     "date_display": "December 2, 2026",
     "date_iso": "2026-12-02",
+    "id": "event-summary-sync-requires-sign-in",
+    "type": "fix",
+    "category": "Event Summary Tracker",
+    "page": "/event-summary-tracker",
+    "description": "Sync Now on the Event Summary Tracker now only works for signed-in staff. Before, its server endpoint accepted requests from anyone, which could spend Radius's CCB API allowance and rewrite a week's summaries without a login. Nothing changes for you: the button works exactly as before.",
+    "version": "2.61.3"
+  },
+  {
+    "date": "2026-12-02",
+    "date_display": "December 2, 2026",
+    "date_iso": "2026-12-02",
     "id": "circle-dashboard-all-meetings",
     "type": "fix",
     "category": "Circle Dashboard",
