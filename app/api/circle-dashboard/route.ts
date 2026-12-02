@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { getUserFromAuthHeader } from '../../../lib/server-supabase';
 import { submittedAttendanceCount, weekAttendanceCount } from '../../../lib/circleAttendance';
+import { fetchAllRows } from '../../../lib/campaigns/fetchAllRows';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -77,14 +78,17 @@ export async function GET(request: Request) {
     startDate.setMonth(startDate.getMonth() - monthsBack);
     const startStr = startDate.toISOString().split('T')[0];
 
-    const { data: occurrences, error: occError } = await supabase
+    // PostgREST returns at most 1000 rows per request on this project, and six
+    // months of meetings is several thousand — oldest-first, so a single
+    // request kept the stale months and dropped every recent one. Page instead.
+    const occurrences = await fetchAllRows((from, to) => supabase
       .from('circle_meeting_occurrences')
       .select('id, leader_id, meeting_date, status, headcount, regular_count, visitor_count, source, synced_at')
       .in('leader_id', leaderIds)
       .gte('meeting_date', startStr)
-      .order('meeting_date', { ascending: true });
-
-    if (occError) throw occError;
+      .order('meeting_date', { ascending: true })
+      .order('id', { ascending: true })
+      .range(from, to));
 
     // 2b. Circles that report through the Circle Leader Toolkit write
     // circle_event_summaries, which has no headcount column — their attendance
@@ -94,7 +98,7 @@ export async function GET(request: Request) {
     // and the breakdowns, and left those leaders looking like they had never
     // reported at all. Reconcile the two shapes into one list here, so the
     // aggregations downstream stay untouched. See lib/circleAttendance.ts.
-    const { data: submissions, error: subError } = await supabase
+    const submissions = await fetchAllRows((from, to) => supabase
       .from('circle_event_summaries')
       .select('leader_id, occurrence, did_not_meet, attendee_ccb_ids, manual_attendees')
       // Only completed submissions count. A 'failed' or 'retrying' row means
@@ -104,9 +108,8 @@ export async function GET(request: Request) {
       .eq('status', 'submitted')
       .in('leader_id', leaderIds)
       .gte('occurrence', `${startStr}T00:00:00.000Z`)
-      .limit(20000);
-
-    if (subError) throw subError;
+      .order('id', { ascending: true })
+      .range(from, to));
 
     type OccurrenceRow = NonNullable<typeof occurrences>[number];
     const occByLeaderDate = new Map<string, OccurrenceRow>();

@@ -3,6 +3,17 @@
     "date": "2026-12-02",
     "date_display": "December 2, 2026",
     "date_iso": "2026-12-02",
+    "id": "circle-dashboard-all-meetings",
+    "type": "fix",
+    "category": "Circle Dashboard",
+    "page": "/circle-dashboard",
+    "description": "The Circle Dashboard now counts every meeting in its six-month window. It was reading only the oldest 1,000 meetings, so since mid-August each week showed about 50 meetings instead of the roughly 250 that actually happened, and the totals, averages, trend, breakdowns and top/bottom circles were all built on that partial picture. They now reflect every reported meeting.",
+    "version": "2.61.2"
+  },
+  {
+    "date": "2026-12-02",
+    "date_display": "December 2, 2026",
+    "date_iso": "2026-12-02",
     "id": "circle-reporting-full-semester-data",
     "type": "fix",
     "category": "Circle Reporting",
