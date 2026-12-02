@@ -48,6 +48,13 @@ const INACTIVE_STATUSES = new Set(['paused', 'off-boarding', 'pipeline', 'invite
  */
 export async function POST(request: NextRequest) {
   try {
+    // Sync Now spends CCB API quota and writes with the service-role client,
+    // so it must not be callable by anyone who isn't signed in.
+    const userId = await getAuthUserId(request);
+    if (!userId) {
+      return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+    }
+
     const body = await request.json().catch(() => ({}));
     const { week_start_date } = body as { week_start_date?: string };
 
@@ -60,7 +67,6 @@ export async function POST(request: NextRequest) {
 
     const week_end_date = DateTime.fromISO(week_start_date).plus({ days: 6 }).toISODate()!;
     const supabase = getServiceClient();
-    const userId = await getAuthUserId(request);
 
     // 1. Fetch every leader once. The matcher in checkReportsForLeaders walks
     //    this list, and we need it again for orphan classification.
