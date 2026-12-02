@@ -1,5 +1,16 @@
 [
   {
+    "date": "2026-12-02",
+    "date_display": "December 2, 2026",
+    "date_iso": "2026-12-02",
+    "id": "circle-reporting-export-notes-fix",
+    "type": "fix",
+    "category": "Circle Reporting",
+    "page": "/circle-reporting",
+    "description": "Export CSV and Export JSON on Circle Reporting now include the notes leaders actually wrote. Before, most notes came out blank: the export skipped write-ups the CCB sync saved in a second place, sometimes picked a week's empty attendance record instead of the one with the write-up, and left out the custom-question answers leaders type in the Circle Leader Toolkit. A new Notes only checkbox next to the export buttons leaves out weeks with nothing written, and the CSV now opens in Excel without garbled apostrophes or quotes.",
+    "version": "2.60.2"
+  },
+  {
     "date": "2026-11-04",
     "date_display": "November 4, 2026",
     "date_iso": "2026-11-04",

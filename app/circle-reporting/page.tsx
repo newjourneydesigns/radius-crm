@@ -447,6 +447,7 @@ function CircleReportingContent() {
   const [refData, setRefData] = useState<ReferenceData | null>(null);
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState<'json' | 'csv' | null>(null);
+  const [exportNotesOnly, setExportNotesOnly] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hydrated, setHydrated] = useState(false);
 
@@ -620,14 +621,17 @@ function CircleReportingContent() {
         const params = buildParams();
         params.delete('week_start_date');
         params.set('export', '1');
+        if (exportNotesOnly) params.set('notes_only', '1');
         const res = await apiFetch(`/api/circle-reporting?${params.toString()}`, { cache: 'no-store' });
         const json = await res.json();
         if (!res.ok || json.error) throw new Error(json.error || 'Export failed');
-        const base = `circle-event-summaries-${startDate}_to_${endDate}`;
+        const base = `circle-event-${exportNotesOnly ? 'notes' : 'summaries'}-${startDate}_to_${endDate}`;
         if (format === 'json') {
           downloadBlob(`${base}.json`, JSON.stringify(json, null, 2), 'application/json');
         } else {
-          downloadBlob(`${base}.csv`, rowsToCSV(json.events ?? []), 'text/csv;charset=utf-8;');
+          // The byte-order mark tells Excel the file is UTF-8, so apostrophes and
+          // curly quotes in leaders' notes don't open as garbled characters.
+          downloadBlob(`${base}.csv`, `\uFEFF${rowsToCSV(json.events ?? [])}`, 'text/csv;charset=utf-8;');
         }
       } catch (err: any) {
         setError(err.message || 'Export failed');
@@ -635,7 +639,7 @@ function CircleReportingContent() {
         setExporting(null);
       }
     },
-    [buildParams, endDate, startDate]
+    [buildParams, endDate, exportNotesOnly, startDate]
   );
 
   const applyPreset = useCallback((preset: 'last4' | 'last12' | 'semester' | 'year') => {
@@ -871,7 +875,7 @@ function CircleReportingContent() {
               Attendance, compliance, and did-not-meet trends across the selected reporting range.
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={loadData}
@@ -880,6 +884,18 @@ function CircleReportingContent() {
               <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
               Refresh
             </button>
+            <label
+              title="Leave out weeks with no topic, notes, or prayer requests"
+              className="inline-flex cursor-pointer select-none items-center gap-2 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm font-medium text-slate-200 transition hover:bg-slate-800 focus-within:ring-2 focus-within:ring-emerald-500/60"
+            >
+              <input
+                type="checkbox"
+                checked={exportNotesOnly}
+                onChange={(e) => setExportNotesOnly(e.target.checked)}
+                className="h-4 w-4 rounded border-slate-600 bg-slate-950 accent-emerald-500"
+              />
+              Notes only
+            </label>
             <button
               type="button"
               disabled={exporting !== null}

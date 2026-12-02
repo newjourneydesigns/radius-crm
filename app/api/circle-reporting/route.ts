@@ -6,6 +6,14 @@ import { getUserFromAuthHeader } from '../../../lib/server-supabase';
 import { categorizeDidNotMeetReason } from '../../../lib/circle-leader-toolkit/did-not-meet-reasons';
 import { submittedAttendanceCount, weekAttendanceCount } from '../../../lib/circleAttendance';
 import { skipReason, weekSkipKey } from '../../../lib/eventSummarySkips';
+import {
+  occurrenceNotes,
+  occurrencePrayerRequests,
+  occurrenceTopic,
+  pickWeekOccurrence,
+  type OccurrenceRawPayload,
+} from '../../../lib/circleOccurrences';
+import { composeSubmittedNotes } from '../../../lib/circleNotes';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -38,6 +46,7 @@ type OccurrenceRow = {
   topic: string | null;
   notes: string | null;
   prayer_requests: string | null;
+  raw_payload: OccurrenceRawPayload;
   source: string | null;
 };
 
@@ -51,6 +60,7 @@ type SubmissionRow = {
   notes: string | null;
   prayer_requests: string | null;
   info: string | null;
+  dynamic_responses: unknown;
   attendee_ccb_ids: string[] | null;
   manual_attendees: unknown;
   status: string | null;
@@ -257,9 +267,10 @@ function notesSubmitted(submission?: SubmissionRow, occurrence?: OccurrenceRow):
     hasText(submission?.notes) ||
     hasText(submission?.prayer_requests) ||
     hasText(submission?.info) ||
-    hasText(occurrence?.topic) ||
-    hasText(occurrence?.notes) ||
-    hasText(occurrence?.prayer_requests) ||
+    hasText(composeSubmittedNotes(null, submission?.dynamic_responses)) ||
+    hasText(occurrenceTopic(occurrence)) ||
+    hasText(occurrenceNotes(occurrence)) ||
+    hasText(occurrencePrayerRequests(occurrence)) ||
     occurrence?.has_notes
   );
 }
@@ -290,18 +301,32 @@ function buildIndexes(
   }
 
   const occurrencesByLeaderWeek = new Map<string, OccurrenceRow>();
+  const occurrenceRowsByLeaderWeek = new Map<string, OccurrenceRow[]>();
   for (const row of occurrences) {
     const key = `${row.leader_id}|${startOfWeekSunday(row.meeting_date)}`;
     const existing = occurrencesByLeaderWeek.get(key);
     if (!existing || row.meeting_date > existing.meeting_date) occurrencesByLeaderWeek.set(key, row);
+    const rows = occurrenceRowsByLeaderWeek.get(key);
+    if (rows) rows.push(row);
+    else occurrenceRowsByLeaderWeek.set(key, [row]);
   }
+
+  // Status and attendance keep reading the latest row so dashboard totals don't
+  // shift. Note text comes from the week's fullest report instead: a circle can
+  // have an attendance-only row and the write-up on another day of the same
+  // week, and the latest one is often the empty one (see lib/circleOccurrences).
+  const reportOccurrenceByLeaderWeek = new Map<string, OccurrenceRow>();
+  occurrenceRowsByLeaderWeek.forEach((rows, key) => {
+    const best = pickWeekOccurrence(rows);
+    if (best) reportOccurrenceByLeaderWeek.set(key, best);
+  });
 
   const snapshotsByLeaderWeek = new Map<string, SnapshotRow>();
   for (const row of snapshots) {
     snapshotsByLeaderWeek.set(`${row.circle_leader_id}|${row.week_start_date}`, row);
   }
 
-  return { submissionsByLeaderWeek, occurrencesByLeaderWeek, snapshotsByLeaderWeek };
+  return { submissionsByLeaderWeek, occurrencesByLeaderWeek, reportOccurrenceByLeaderWeek, snapshotsByLeaderWeek };
 }
 
 // Hours a leader gets after their circle's start time before a summary counts
@@ -389,7 +414,7 @@ function buildWeeklyEvent(
     status,
     status_label: labelForStatus(status),
     attendance_count: status === 'met' ? attendance ?? null : null,
-    notes_submitted: notesSubmitted(submission, occurrence),
+    notes_submitted: notesSubmitted(submission, indexes.reportOccurrenceByLeaderWeek.get(key)),
     // A structured reason only exists when the leader marked "did not meet" in
     // Radius. CCB- and snapshot-derived misses carry no reason field, so we
     // leave it null rather than guessing — reporting labels those "Not specified".
@@ -490,8 +515,15 @@ function serializeCSVRows(events: WeeklyEvent[]) {
   }));
 }
 
+// Collapses runs of spaces but keeps line breaks, so a multi-paragraph write-up
+// (and each custom-question answer) stays readable in a spreadsheet cell.
 function cleanText(value: string | null | undefined): string {
-  return (value ?? '').replace(/\s+/g, ' ').trim();
+  return (value ?? '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/[^\S\n]+/g, ' ')
+    .replace(/ *\n */g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
 
 // Full-content record for the AI export. Unlike WeeklyEvent (which strips the
@@ -500,7 +532,7 @@ function cleanText(value: string | null | undefined): string {
 function buildExportRecord(expected: ExpectedEvent, indexes: ReturnType<typeof buildIndexes>) {
   const key = `${expected.leader.id}|${expected.week_start_date}`;
   const submission = indexes.submissionsByLeaderWeek.get(key);
-  const occurrence = indexes.occurrencesByLeaderWeek.get(key);
+  const occurrence = indexes.reportOccurrenceByLeaderWeek.get(key);
   const event = buildWeeklyEvent(expected, indexes);
   const reason = submission?.did_not_meet_reason || null;
 
@@ -518,9 +550,14 @@ function buildExportRecord(expected: ExpectedEvent, indexes: ReturnType<typeof b
     leader_status: event.leader_status,
     reporting_status: event.status_label,
     attendance: event.attendance_count,
-    topic: cleanText(submission?.topic || occurrence?.topic),
-    notes: cleanText(submission?.notes || occurrence?.notes),
-    prayer_requests: cleanText(submission?.prayer_requests || occurrence?.prayer_requests),
+    topic: cleanText(submission?.topic || occurrenceTopic(occurrence)),
+    // A toolkit write-up lives mostly in the custom-question answers, not the
+    // base notes column, so fold them in the same way the leader's week view does.
+    notes: cleanText(
+      (submission ? composeSubmittedNotes(submission.notes, submission.dynamic_responses) : null) ||
+        occurrenceNotes(occurrence)
+    ),
+    prayer_requests: cleanText(submission?.prayer_requests || occurrencePrayerRequests(occurrence)),
     info: cleanText(submission?.info),
     did_not_meet_reason: reason || '',
     did_not_meet_category: event.status === 'did_not_meet' ? reasonCategory(reason) : '',
@@ -551,6 +588,7 @@ export async function GET(request: Request) {
     const circleTypeFilter = searchParams.getAll('circle_type').filter(Boolean);
     const statusFilter = searchParams.getAll('status').filter((value) => value && value !== 'all');
     const exportMode = searchParams.get('export') === '1';
+    const notesOnly = searchParams.get('notes_only') === '1';
     const complianceDetailMode = searchParams.get('view') === 'compliance_detail';
 
     let startDate = customStart || addDays(currentWeek, -84);
@@ -630,14 +668,14 @@ export async function GET(request: Request) {
     const [occurrencesRes, submissionsRes, snapshotsRes] = await Promise.all([
       db
         .from('circle_meeting_occurrences')
-        .select('id, leader_id, meeting_date, status, headcount, has_notes, topic, notes, prayer_requests, source')
+        .select('id, leader_id, meeting_date, status, headcount, has_notes, topic, notes, prayer_requests, raw_payload, source')
         .in('leader_id', leaderIds)
         .gte('meeting_date', queryStart)
         .lte('meeting_date', queryEnd)
         .limit(20000),
       db
         .from('circle_event_summaries')
-        .select('id, leader_id, occurrence, did_not_meet, did_not_meet_reason, topic, notes, prayer_requests, info, attendee_ccb_ids, manual_attendees, status, reviewed_at')
+        .select('id, leader_id, occurrence, did_not_meet, did_not_meet_reason, topic, notes, prayer_requests, info, dynamic_responses, attendee_ccb_ids, manual_attendees, status, reviewed_at')
         .in('leader_id', leaderIds)
         .gte('occurrence', `${queryStart}T00:00:00.000Z`)
         .lt('occurrence', `${addDays(queryEnd, 1)}T00:00:00.000Z`)
@@ -784,6 +822,7 @@ export async function GET(request: Request) {
       const records = allExpected
         .filter((event) => event.expected_date >= startDate && event.expected_date <= endDate)
         .map((event) => buildExportRecord(event, indexes))
+        .filter((record) => !notesOnly || Boolean(record.topic || record.notes || record.prayer_requests || record.info))
         .sort(
           (a, b) =>
             a.scheduled_date.localeCompare(b.scheduled_date) ||
@@ -801,6 +840,7 @@ export async function GET(request: Request) {
             acpds: acpdFilter,
             circleTypes: circleTypeFilter,
             statuses: statusFilter,
+            notesOnly,
           },
           summary: aggregateEvents(rangedEvents),
           totalRecords: records.length,
