@@ -13,238 +13,24 @@ import { normalizePhone } from '../../../lib/phoneUtils';
 import { useMacCompanion } from '../../../hooks/useMacCompanion';
 import { isEventAttendanceEnabled } from '../../../lib/campaigns/event-attendance-flag';
 import { attrValues } from '../../../lib/campaigns/parseRoster';
-import { guessCampusFromGroupName } from '../../../lib/campaigns/campus';
 import { ageOf, blockFor, isMinorPerson, splitBySendability } from '../../../lib/campaigns/sendEligibility';
 import { MINOR_BLOCK_LABEL, blockSummary, isMinor } from '../../../lib/messaging/minorGuard';
 import { StickyNote, ChevronDown, ChevronUp, Download, Trash2, Check, X, MessageCircle, Phone, ShieldAlert } from 'lucide-react';
-
-// ─── Types ────────────────────────────────────────────────────────────────────
-
-type TabKey = 'summary' | 'missing' | 'submitted' | 'not_in_group' | 'needs_review' | 'excluded';
-
-const TABS: { key: TabKey; label: string; statusKey: string }[] = [
-  { key: 'missing',       label: 'Unsubmitted',    statusKey: 'missing' },
-  { key: 'submitted',     label: 'Submitted',      statusKey: 'submitted' },
-  { key: 'not_in_group',  label: 'Not in Group',   statusKey: 'submitted_not_in_group' },
-  { key: 'needs_review',  label: 'Review Matches', statusKey: 'needs_review' },
-  { key: 'excluded',      label: 'Off-boarded',    statusKey: 'excluded' },
-];
-
-const VARIABLES = ['{{first_name}}', '{{form_link}}', '{{campaign_name}}', '{{due_date}}'];
-
-const inputCls = 'w-full bg-zinc-700 border border-zinc-600 text-white placeholder-slate-400 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition-colors';
-
-// Sentinel dimension for the CCB source-group name (CCB-group campaigns).
-// Pasted rosters expose their own free-form columns (attributes) as dimensions.
-const SOURCE_DIM = '__source_group__';
-// Sentinel dimension for event check-in status (campaigns with CCB events).
-const ATTENDED_DIM = '__attended__';
-
-// A person can belong to several values of one dimension (e.g. multiple teams),
-// so grouping works on the set of values, not a single string.
-function groupValuesOf(p: CampaignPerson, dim: string | null): string[] {
-  if (!dim) return [];
-  if (dim === SOURCE_DIM) return p.source_group_name ? [p.source_group_name] : [];
-  return attrValues(p.attributes?.[dim]);
-}
-
-// Editable draft for a person's row (inline editor). Attribute values are edited
-// as text; multiple values are shown/entered separated by "; ".
-type PersonDraft = {
-  first_name: string;
-  last_name: string;
-  email: string;
-  phone: string;
-  note: string;
-  // The date the person was contacted, as 'yyyy-MM-dd' ('' = not contacted).
-  contacted_at: string;
-  attributes: Record<string, string>;
-};
-
-const STATUS_LABELS: Record<string, string> = {
-  submitted: 'Submitted',
-  missing: 'Unsubmitted',
-  submitted_not_in_group: 'Not in Group',
-  needs_review: 'Needs Review',
-  contacted: 'Contacted',
-  expected: 'Expected',
-  excluded: 'Off-boarded',
-};
-
-// Status pill colors, keyed by the tab a person lands on.
-const STATUS_BADGES: Record<TabKey, string> = {
-  summary: '',
-  missing: 'bg-red-500/15 text-red-400',
-  submitted: 'bg-green-500/15 text-green-400',
-  not_in_group: 'bg-slate-500/20 text-slate-400',
-  needs_review: 'bg-amber-500/15 text-amber-400',
-  excluded: 'bg-zinc-500/20 text-zinc-400',
-};
-
-// Quote a CSV cell only when it contains a comma, quote, or newline.
-function csvCell(value: unknown): string {
-  const s = value == null ? '' : String(value);
-  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-}
-
-// Pull the Yes/No RSVP answer out of a CCB form submission. The RSVP question is
-// the one whose title mentions attending/RSVP (distinct from e.g. a commitments
-// agreement). Returns null when the form has no such question.
-function rsvpAnswer(formData: Record<string, unknown> | null): 'yes' | 'no' | null {
-  if (!formData) return null;
-  const answers = (formData as { answers?: { title?: unknown; choice?: unknown } }).answers;
-  if (!answers) return null;
-  const titles = Array.isArray(answers.title) ? answers.title : answers.title != null ? [answers.title] : [];
-  const choices = Array.isArray(answers.choice) ? answers.choice : answers.choice != null ? [answers.choice] : [];
-  const idx = titles.findIndex((t: unknown) => /\b(attend|rsvp)\b|will you be able/i.test(String(t)));
-  if (idx < 0) return null;
-  const choice = choices[idx] as { '#text'?: unknown } | string | undefined;
-  const text = choice && typeof choice === 'object' ? choice['#text'] : choice;
-  const v = String(text ?? '').trim().toLowerCase();
-  if (v.startsWith('yes')) return 'yes';
-  if (v.startsWith('no')) return 'no';
-  return null;
-}
-
-// Tidy a CCB form question into a short filter label: drop a leading "(Optional)",
-// a trailing "(… Campus)", and any "– long description", and collapse the
-// campus-specific RSVP question to a single "Attending".
-function cleanQuestionLabel(title: unknown): string {
-  let t = String(title ?? '');
-  t = t.replace(/^\(optional\)\s*/i, '');
-  t = t.replace(/\s*\([^)]*\)\s*$/, '');
-  t = t.split(/\s[–—-]\s/)[0];
-  t = t.replace(/[?:]\s*$/, '').trim();
-  if (/\battend\b|\brsvp\b|will you be able/i.test(t)) return 'Attending';
-  return t;
-}
-
-// Map a CCB form submission to { question label -> answer(s) } so each question
-// can become a filter. Answers come from `choice` (or free-text `answer_value`).
-function formAnswersOf(formData: Record<string, unknown> | null): Record<string, string | string[]> {
-  if (!formData) return {};
-  const answers = (formData as { answers?: { title?: unknown; choice?: unknown; answer_value?: unknown } }).answers;
-  if (!answers) return {};
-  const arr = (x: unknown) => (Array.isArray(x) ? x : x != null ? [x] : []);
-  const titles = arr(answers.title);
-  const choices = arr(answers.choice);
-  const values = arr(answers.answer_value);
-  const out: Record<string, string | string[]> = {};
-  for (let i = 0; i < titles.length; i++) {
-    const label = cleanQuestionLabel(titles[i]);
-    if (!label) continue;
-    const ch = choices[i] as { '#text'?: unknown } | string | undefined;
-    const choiceText = ch && typeof ch === 'object' ? ch['#text'] : ch;
-    const val = String(choiceText ?? values[i] ?? '').trim();
-    if (!val) continue;
-    const existing = out[label];
-    if (existing == null) out[label] = val;
-    else {
-      const list = Array.isArray(existing) ? existing : [existing];
-      if (!list.includes(val)) list.push(val);
-      out[label] = list;
-    }
-  }
-  return out;
-}
-
-type SummaryCell = { invited: number; responded: number; yes: number; no: number; attended: number };
-
-// Roll up invited people by one column's values (a multi-value person counts under
-// each of their values; the total row counts each person once).
-function summaryRows(people: CampaignPerson[], dimKey: string): { total: SummaryCell; rows: ({ value: string } & SummaryCell)[] } {
-  const invited = people.filter(p => p.in_group);
-  const total: SummaryCell = { invited: 0, responded: 0, yes: 0, no: 0, attended: 0 };
-  const byVal = new Map<string, SummaryCell>();
-  for (const p of invited) {
-    const responded = p.in_form;
-    const rsvp = responded ? rsvpAnswer(p.form_response_data) : null;
-    total.invited++;
-    if (responded) { total.responded++; if (rsvp === 'yes') total.yes++; else if (rsvp === 'no') total.no++; }
-    if (p.attended) total.attended++;
-    for (const v of groupValuesOf(p, dimKey)) {
-      let row = byVal.get(v);
-      if (!row) { row = { invited: 0, responded: 0, yes: 0, no: 0, attended: 0 }; byVal.set(v, row); }
-      row.invited++;
-      if (responded) { row.responded++; if (rsvp === 'yes') row.yes++; else if (rsvp === 'no') row.no++; }
-      if (p.attended) row.attended++;
-    }
-  }
-  const rows = Array.from(byVal.entries())
-    .map(([value, s]) => ({ value, ...s }))
-    .sort((a, b) => a.value.localeCompare(b.value));
-  return { total, rows };
-}
-
-function CampaignSummary({ people, facets, showAttendance }: {
-  people: CampaignPerson[];
-  facets: { key: string; label: string }[];
-  showAttendance: boolean;
-}) {
-  const pct = (n: number, d: number) => (d > 0 ? `${Math.round((n / d) * 100)}%` : '—');
-  if (facets.length === 0) {
-    return (
-      <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 py-12 text-center">
-        <p className="text-slate-400 text-sm">Nothing to summarize yet.</p>
-        <p className="text-slate-500 text-xs mt-1">Add columns like Campus or Team to your invite list to see breakdowns.</p>
-      </div>
-    );
-  }
-  return (
-    <div className="space-y-6">
-      {facets.map(f => {
-        const { total, rows } = summaryRows(people, f.key);
-        const renderRow = (label: string, s: SummaryCell, head = false) => (
-          <tr className={head ? 'font-semibold text-slate-100 bg-zinc-800/40' : 'text-slate-200'}>
-            <td className="px-4 py-2 whitespace-nowrap">{label}</td>
-            <td className="px-4 py-2 text-right tabular-nums">{s.invited}</td>
-            <td className="px-4 py-2 text-right tabular-nums">{s.responded}</td>
-            <td className="px-4 py-2 text-right tabular-nums">{pct(s.responded, s.invited)}</td>
-            <td className="px-4 py-2 text-right tabular-nums text-green-400/90">{s.yes}</td>
-            <td className="px-4 py-2 text-right tabular-nums text-amber-400/90">{s.no}</td>
-            <td className="px-4 py-2 text-right tabular-nums text-red-400/80">{s.invited - s.responded}</td>
-            {showAttendance && (
-              <>
-                <td className="px-4 py-2 text-right tabular-nums text-teal-400/90">{s.attended}</td>
-                <td className="px-4 py-2 text-right tabular-nums text-teal-400/70">{pct(s.attended, s.invited)}</td>
-              </>
-            )}
-          </tr>
-        );
-        return (
-          <div key={f.key} className="rounded-xl border border-zinc-800 bg-zinc-900/40 overflow-hidden">
-            <div className="px-4 py-3 border-b border-zinc-800 text-sm font-semibold text-white">By {f.label}</div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-zinc-800 text-left text-xs text-slate-400 uppercase tracking-wide">
-                    <th className="px-4 py-2 font-medium">{f.label}</th>
-                    <th className="px-4 py-2 font-medium text-right">Invited</th>
-                    <th className="px-4 py-2 font-medium text-right">Responded</th>
-                    <th className="px-4 py-2 font-medium text-right">Resp %</th>
-                    <th className="px-4 py-2 font-medium text-right">RSVP Yes</th>
-                    <th className="px-4 py-2 font-medium text-right">RSVP No</th>
-                    <th className="px-4 py-2 font-medium text-right">No Response</th>
-                    {showAttendance && (
-                      <>
-                        <th className="px-4 py-2 font-medium text-right">Attended</th>
-                        <th className="px-4 py-2 font-medium text-right">Att %</th>
-                      </>
-                    )}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-zinc-800/70">
-                  {renderRow('All VCC', total, true)}
-                  {rows.map(r => <React.Fragment key={r.value}>{renderRow(r.value, r)}</React.Fragment>)}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
+import { CampaignSummary } from '../../../components/campaigns/CampaignSummary';
+import { StatCard } from '../../../components/campaigns/StatCard';
+import { Spinner } from '../../../components/campaigns/Spinner';
+import { SortTh } from '../../../components/campaigns/SortTh';
+import { FacetMultiSelect } from '../../../components/campaigns/FacetMultiSelect';
+import { SubmissionDetail } from '../../../components/campaigns/SubmissionDetail';
+import { MarkInvitedModal } from '../../../components/campaigns/MarkInvitedModal';
+import { DeleteCampaignModal } from '../../../components/campaigns/DeleteCampaignModal';
+import { EditCampaignModal } from '../../../components/campaigns/EditCampaignModal';
+import { AddPersonModal } from '../../../components/campaigns/AddPersonModal';
+import {
+  TABS, SOURCE_DIM, ATTENDED_DIM, groupValuesOf, STATUS_LABELS, STATUS_BADGES,
+  csvCell, formAnswersOf, resolveMessage, formatDate, pctColor, bestPhone,
+  type TabKey, type PersonDraft,
+} from '../../../components/campaigns/campaignHelpers';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -252,217 +38,6 @@ async function authHeader(): Promise<Record<string, string>> {
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
   return token ? { Authorization: `Bearer ${token}` } : {};
-}
-
-function resolveMessage(template: string, person: CampaignPerson, campaign: Campaign): string {
-  const due = campaign.due_date
-    ? DateTime.fromISO(campaign.due_date).toFormat('MMMM d')
-    : '';
-  return template
-    .replace(/\{\{first_name\}\}/g, person.first_name || '')
-    .replace(/\{\{form_link\}\}/g, campaign.form_link || '')
-    .replace(/\{\{campaign_name\}\}/g, campaign.name || '')
-    .replace(/\{\{due_date\}\}/g, due);
-}
-
-function formatDate(iso: string | null) {
-  if (!iso) return '—';
-  return DateTime.fromISO(iso).toFormat('MMM d, yyyy');
-}
-
-function pctColor(pct: number | null) {
-  if (pct === null) return 'text-slate-500';
-  if (pct >= 80) return 'text-green-400';
-  if (pct >= 50) return 'text-amber-400';
-  return 'text-red-400';
-}
-
-function bestPhone(p: CampaignPerson) {
-  return p.mobile_phone || p.phone || '';
-}
-
-// ─── Sub-components ───────────────────────────────────────────────────────────
-
-function StatCard({
-  label,
-  value,
-  accent = 'text-white',
-  onClick,
-  active = false,
-}: {
-  label: string;
-  value: string | number | null;
-  accent?: string;
-  onClick?: () => void;
-  active?: boolean;
-}) {
-  const body = (
-    <>
-      <p className="text-xs text-slate-400 uppercase tracking-wide">{label}</p>
-      <p className={`text-2xl sm:text-3xl font-bold mt-1 ${accent}`}>{value ?? '—'}</p>
-    </>
-  );
-  const base = 'rounded-xl border bg-zinc-900/40 px-4 py-3 sm:px-5 sm:py-4 transition-colors';
-  if (onClick) {
-    return (
-      <button
-        type="button"
-        onClick={onClick}
-        aria-pressed={active}
-        className={`${base} w-full text-left cursor-pointer hover:bg-zinc-800/50 focus:outline-none focus:ring-1 focus:ring-indigo-500 active:scale-[0.99] ${
-          active ? 'border-indigo-500/60 ring-1 ring-indigo-500/40' : 'border-zinc-800 hover:border-zinc-600'
-        }`}
-      >
-        {body}
-      </button>
-    );
-  }
-  return <div className={`${base} border-zinc-800`}>{body}</div>;
-}
-
-function Spinner({ size = 'md' }: { size?: 'sm' | 'md' | 'lg' }) {
-  const sz = size === 'sm' ? 'w-4 h-4' : size === 'lg' ? 'w-8 h-8' : 'w-6 h-6';
-  return (
-    <div className={`${sz} border-2 border-zinc-700 border-t-indigo-500 rounded-full animate-spin`} />
-  );
-}
-
-function SortTh({ col, label, sortCol, sortDir, onSort, className = '' }: {
-  col: string; label: React.ReactNode; sortCol: string | null; sortDir: 'asc' | 'desc';
-  onSort: (col: string) => void; className?: string;
-}) {
-  const active = sortCol === col;
-  return (
-    <th
-      className={`text-left text-xs font-medium uppercase tracking-wide px-4 py-3 cursor-pointer select-none group ${className}`}
-      onClick={() => onSort(col)}
-    >
-      <span className={`inline-flex items-center gap-1 transition-colors ${active ? 'text-indigo-300' : 'text-slate-400 group-hover:text-slate-200'}`}>
-        {label}
-        <span className={`transition-opacity ${active ? 'opacity-100' : 'opacity-0 group-hover:opacity-50'}`}>
-          {active && sortDir === 'asc' ? '↑' : '↓'}
-        </span>
-      </span>
-    </th>
-  );
-}
-
-// Multi-select dropdown for one filter column. Checked values OR together
-// within the column; different columns still AND together.
-function FacetMultiSelect({ values, selected, onChange }: {
-  values: string[];
-  selected: string[];
-  onChange: (next: string[]) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    function onDown(e: MouseEvent) {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    }
-    function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') setOpen(false);
-    }
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
-
-  function toggle(v: string) {
-    onChange(selected.includes(v) ? selected.filter(x => x !== v) : [...selected, v]);
-  }
-
-  const summary =
-    selected.length === 0 ? 'All'
-    : selected.length === 1 ? selected[0]
-    : `${selected.length} selected`;
-
-  return (
-    <div ref={ref} className="relative">
-      <button
-        type="button"
-        onClick={() => setOpen(o => !o)}
-        aria-expanded={open}
-        className={`w-full flex items-center justify-between gap-1.5 bg-zinc-800 border rounded-lg px-2.5 py-1.5 text-xs text-left focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 transition-colors ${
-          selected.length > 0 ? 'border-indigo-500/50 text-indigo-200' : 'border-zinc-700 text-slate-300'
-        }`}
-      >
-        <span className="truncate">{summary}</span>
-        <ChevronDown className={`w-3.5 h-3.5 flex-shrink-0 opacity-60 transition-transform ${open ? 'rotate-180' : ''}`} strokeWidth={2} />
-      </button>
-      {open && (
-        <div className="absolute left-0 right-0 top-full mt-1 min-w-[11rem] bg-zinc-900 border border-zinc-700 rounded-lg shadow-xl z-30 overflow-hidden">
-          <button
-            type="button"
-            className="w-full text-left px-3 py-1.5 text-xs text-slate-400 hover:text-white hover:bg-zinc-800 transition-colors border-b border-zinc-800 disabled:opacity-40"
-            onClick={() => onChange([])}
-            disabled={selected.length === 0}
-          >
-            All (clear selection)
-          </button>
-          <div className="max-h-52 overflow-y-auto py-1">
-            {values.map(v => (
-              <label
-                key={v}
-                className="flex items-center gap-2 px-3 py-1.5 text-xs text-slate-200 hover:bg-zinc-800 cursor-pointer select-none"
-              >
-                <input
-                  type="checkbox"
-                  className="w-3.5 h-3.5 rounded border-zinc-600 bg-zinc-800 accent-indigo-500 cursor-pointer flex-shrink-0"
-                  checked={selected.includes(v)}
-                  onChange={() => toggle(v)}
-                />
-                <span className="truncate">{v}</span>
-              </label>
-            ))}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function formatValue(v: unknown, depth = 0): string {
-  if (v === null || v === undefined) return '';
-  if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') return String(v);
-  if (depth > 2) return '';
-  if (Array.isArray(v)) return v.map(item => formatValue(item, depth + 1)).filter(Boolean).join(', ');
-  const rec = v as Record<string, unknown>;
-  if ('#text' in rec) return String(rec['#text']);
-  const leaves = Object.entries(rec)
-    .filter(([k]) => !k.startsWith('@_'))
-    .map(([, val]) => formatValue(val, depth + 1))
-    .filter(Boolean);
-  return leaves.join(' | ');
-}
-
-function SubmissionDetail({ data }: { data: Record<string, unknown> | null }) {
-  if (!data) return <p className="text-slate-500 text-xs italic">No form data stored.</p>;
-  const entries = Object.entries(data).filter(([k, v]) =>
-    !k.startsWith('@_') && k !== 'phones' && k !== 'addresses' && v !== null && v !== ''
-  );
-  if (entries.length === 0) return <p className="text-slate-500 text-xs italic">No readable fields.</p>;
-  return (
-    <table className="w-full text-xs">
-      <tbody className="divide-y divide-zinc-800/60">
-        {entries.map(([k, v]) => {
-          const formatted = formatValue(v);
-          if (!formatted) return null;
-          return (
-            <tr key={k}>
-              <td className="text-slate-500 font-mono w-40 whitespace-nowrap py-1.5 pr-4">{k}</td>
-              <td className="break-all text-slate-300 py-1.5">{formatted}</td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
-  );
 }
 
 // ─── Main page ────────────────────────────────────────────────────────────────
@@ -2725,388 +2300,67 @@ export default function CampaignDetailPage() {
       )}
 
       {/* Count as invited (Not in Group -> Submitted) */}
-      <Modal
-        isOpen={showMarkInvited}
-        onClose={() => setShowMarkInvited(false)}
-        title={`Count as invited — ${selected.size} ${selected.size === 1 ? 'person' : 'people'}`}
-        size="sm"
-      >
-        <div className="space-y-4">
-          <p className="text-sm text-slate-300">
-            Moves them to <span className="text-white font-medium">Submitted</span> and adds them to the
-            invited count — for people who were invited but later removed from the CCB group, or edge
-            cases you want counted. Reconcile keeps this decision.
-          </p>
-          {sourceGroupOptions.length > 0 && (
-            <div>
-              <label className="block text-xs font-medium text-slate-400 uppercase tracking-wide mb-1.5">
-                Source group <span className="text-slate-600 normal-case">(optional — for filters and the summary)</span>
-              </label>
-              <select
-                className={inputCls}
-                value={markInvitedGroup}
-                onChange={e => setMarkInvitedGroup(e.target.value)}
-              >
-                <option value="">No group</option>
-                {sourceGroupOptions.map(g => (
-                  <option key={g} value={g}>{g}</option>
-                ))}
-              </select>
-            </div>
-          )}
-          <div className="flex items-center justify-end gap-3 pt-2 border-t border-zinc-800">
-            <button
-              className="text-slate-400 hover:text-white px-3 py-2 rounded-lg text-sm transition-colors hover:bg-zinc-800"
-              onClick={() => setShowMarkInvited(false)}
-              disabled={markingInvited}
-            >
-              Cancel
-            </button>
-            <button
-              className="bg-btn-success text-white px-4 py-2 rounded-lg text-sm font-medium hover:opacity-90 transition-opacity disabled:opacity-50 flex items-center gap-2"
-              onClick={handleMarkInvited}
-              disabled={markingInvited}
-            >
-              {markingInvited ? <><Spinner size="sm" /> Saving…</> : 'Count as invited'}
-            </button>
-          </div>
-        </div>
-      </Modal>
+      <MarkInvitedModal
+        showMarkInvited={showMarkInvited}
+        setShowMarkInvited={setShowMarkInvited}
+        selectedCount={selected.size}
+        sourceGroupOptions={sourceGroupOptions}
+        markInvitedGroup={markInvitedGroup}
+        setMarkInvitedGroup={setMarkInvitedGroup}
+        markingInvited={markingInvited}
+        handleMarkInvited={handleMarkInvited}
+      />
 
       {/* Edit Campaign modal */}
       {/* Delete campaign confirmation */}
-      <Modal
-        isOpen={showDelete}
-        onClose={() => setShowDelete(false)}
-        title="Delete campaign?"
-        size="sm"
-      >
-        <div className="space-y-4">
-          <p className="text-sm text-slate-300">
-            This permanently deletes <span className="font-medium text-white">{campaign.name}</span> and all{' '}
-            {allPeople.length} {allPeople.length === 1 ? 'person' : 'people'} in it, including their notes and contact
-            history. This can&apos;t be undone.
-          </p>
-          <p className="text-xs text-slate-500">
-            To keep the data but hide the campaign, use Archive from the Campaigns list instead.
-          </p>
-          <div className="flex items-center justify-end gap-3 pt-2 border-t border-zinc-800">
-            <button
-              className="text-slate-400 hover:text-white px-3 py-2 rounded-lg text-sm transition-colors hover:bg-zinc-800"
-              onClick={() => setShowDelete(false)}
-              disabled={deleting}
-            >
-              Cancel
-            </button>
-            <button
-              className="bg-btn-danger text-white px-4 py-2 rounded-lg text-sm font-medium hover:opacity-90 transition-opacity disabled:opacity-50 flex items-center gap-2"
-              onClick={handleDelete}
-              disabled={deleting}
-            >
-              {deleting ? <><Spinner size="sm" /> Deleting…</> : 'Delete campaign'}
-            </button>
-          </div>
-        </div>
-      </Modal>
+      <DeleteCampaignModal
+        showDelete={showDelete}
+        setShowDelete={setShowDelete}
+        campaignName={campaign.name}
+        peopleCount={allPeople.length}
+        deleting={deleting}
+        handleDelete={handleDelete}
+      />
 
-      <Modal
-        isOpen={showEdit}
-        onClose={() => setShowEdit(false)}
-        title="Edit Campaign"
-        size="lg"
-      >
-        <form onSubmit={handleSaveEdit} className="space-y-4">
-          <div>
-            <label className="block text-xs font-medium text-slate-400 uppercase tracking-wide mb-1.5">Campaign name</label>
-            <input
-              type="text"
-              className={inputCls}
-              placeholder="e.g. Fall Kickoff RSVP"
-              value={editName}
-              onChange={e => setEditName(e.target.value)}
-              required
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-slate-400 uppercase tracking-wide mb-1.5">CCB Group IDs <span className="text-slate-600 normal-case">(optional for pasted lists)</span></label>
-            <div className="space-y-2">
-              {editGroupIds.map((gid, i) => (
-                <div key={i} className="flex gap-2">
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    className={inputCls}
-                    placeholder={i === 0 ? 'e.g. 1234' : 'e.g. 5678'}
-                    value={gid}
-                    onChange={e => setEditGroupIds(prev => prev.map((v, idx) => idx === i ? e.target.value : v))}
-                  />
-                  {editGroupIds.length > 1 && (
-                    <button
-                      type="button"
-                      className="text-slate-500 hover:text-red-400 transition-colors px-2"
-                      onClick={() => setEditGroupIds(prev => prev.filter((_, idx) => idx !== i))}
-                    >
-                      ✕
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-            <div className="flex items-center justify-between mt-2">
-              <span className="text-xs text-slate-600">Found in the CCB group URL</span>
-              <button
-                type="button"
-                className="text-xs text-indigo-400 hover:text-indigo-300 transition-colors"
-                onClick={() => setEditGroupIds(prev => [...prev, ''])}
-              >
-                + Add another group
-              </button>
-            </div>
-          </div>
-
-          {/* Group → campus mapping. Blank falls back to auto-detection from the
-              group name, so most VCC groups need nothing here. */}
-          {editGroupIds.some(g => g.trim()) && (
-            <div>
-              <label className="block text-xs font-medium text-slate-400 uppercase tracking-wide mb-1.5">
-                Campus per group <span className="text-slate-600 normal-case">(blank = auto-detect from group name)</span>
-              </label>
-              <div className="space-y-2">
-                {editGroupIds.map(g => g.trim()).filter(Boolean).map(gid => {
-                  const groupName = groupNamesById.get(gid);
-                  const guess = guessCampusFromGroupName(groupName);
-                  return (
-                    <div key={gid} className="flex items-center gap-2">
-                      <span className="flex-1 min-w-0 text-sm text-slate-300 truncate" title={groupName ?? `Group ${gid}`}>
-                        {groupName ?? `Group ${gid}`}
-                      </span>
-                      <input
-                        type="text"
-                        className="w-40 bg-zinc-700 border border-zinc-600 text-white placeholder-slate-500 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition-colors"
-                        placeholder={guess ? `${guess} (auto)` : 'Campus'}
-                        value={editCampusMap[gid] ?? ''}
-                        onChange={e => setEditCampusMap(prev => ({ ...prev, [gid]: e.target.value }))}
-                      />
-                    </div>
-                  );
-                })}
-              </div>
-              <p className="text-xs text-slate-600 mt-1.5">
-                Auto-detect knows LVT → Lewisville, GVT → Gainesville, FMT → Flower Mound, DNT → Denton, ONL → Online. Type a campus to override. Run Reconcile after saving to apply.
-              </p>
-            </div>
-          )}
-
-          {eventAttendanceEnabled && (
-          <div>
-            <label className="block text-xs font-medium text-slate-400 uppercase tracking-wide mb-1.5">CCB Event IDs <span className="text-slate-600 normal-case">(optional — tracks day-of check-ins)</span></label>
-            <div className="space-y-2">
-              {editEventIds.map((eid, i) => (
-                <div key={i} className="flex gap-2">
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    className={`${inputCls} w-28 flex-shrink-0`}
-                    placeholder={i === 0 ? 'ID 9876' : 'ID 5432'}
-                    value={eid}
-                    onChange={e => setEditEventIds(prev => prev.map((v, idx) => idx === i ? e.target.value : v))}
-                  />
-                  <input
-                    type="text"
-                    className={inputCls}
-                    placeholder="Note — e.g. LVT Fuel the Fire 7/12"
-                    value={editEventLabels[i] ?? ''}
-                    onChange={e => setEditEventLabels(prev => prev.map((v, idx) => idx === i ? e.target.value : v))}
-                  />
-                  {editEventIds.length > 1 && (
-                    <button
-                      type="button"
-                      className="text-slate-500 hover:text-red-400 transition-colors px-2"
-                      onClick={() => {
-                        setEditEventIds(prev => prev.filter((_, idx) => idx !== i));
-                        setEditEventLabels(prev => prev.filter((_, idx) => idx !== i));
-                      }}
-                    >
-                      ✕
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-            <div className="flex items-center justify-between mt-2">
-              <span className="text-xs text-slate-600">Check Attendance pulls who checked in to these events</span>
-              <button
-                type="button"
-                className="text-xs text-indigo-400 hover:text-indigo-300 transition-colors"
-                onClick={() => { setEditEventIds(prev => [...prev, '']); setEditEventLabels(prev => [...prev, '']); }}
-              >
-                + Add another event
-              </button>
-            </div>
-          </div>
-          )}
-
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-medium text-slate-400 uppercase tracking-wide mb-1.5">CCB Form ID</label>
-              <input
-                type="text"
-                inputMode="numeric"
-                className={inputCls}
-                placeholder="e.g. 56"
-                value={editFormId}
-                onChange={e => setEditFormId(e.target.value)}
-                required
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-400 uppercase tracking-wide mb-1.5">Due date</label>
-              <input
-                type="date"
-                className={inputCls}
-                value={editDueDate}
-                onChange={e => setEditDueDate(e.target.value)}
-                required
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-slate-400 uppercase tracking-wide mb-1.5">Message template</label>
-            <div className="flex flex-wrap gap-1.5 mb-2">
-              {VARIABLES.map(tag => (
-                <button
-                  key={tag}
-                  type="button"
-                  className="bg-zinc-700 hover:bg-zinc-600 border border-zinc-600 text-slate-300 font-mono text-xs px-2 py-1 rounded transition-colors"
-                  onClick={() => {
-                    const ta = document.getElementById('edit-template-detail') as HTMLTextAreaElement | null;
-                    if (!ta) return;
-                    const s = ta.selectionStart, e = ta.selectionEnd;
-                    setEditTemplate(ta.value.slice(0, s) + tag + ta.value.slice(e));
-                  }}
-                >
-                  {tag}
-                </button>
-              ))}
-            </div>
-            <textarea
-              id="edit-template-detail"
-              className="w-full bg-zinc-700 border border-zinc-600 text-white placeholder-slate-400 rounded-lg px-3 py-2 text-sm font-mono leading-relaxed h-24 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent resize-none"
-              value={editTemplate}
-              onChange={e => setEditTemplate(e.target.value)}
-            />
-          </div>
-
-          {saveError && (
-            <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-400">
-              {saveError}
-            </div>
-          )}
-
-          <div className="flex items-center justify-end gap-3 pt-2 border-t border-zinc-800">
-            <button
-              type="button"
-              className="text-slate-400 hover:text-white px-3 py-2 rounded-lg text-sm transition-colors hover:bg-zinc-800"
-              onClick={() => setShowEdit(false)}
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="bg-btn-primary text-white px-4 py-2 rounded-lg text-sm font-medium hover:opacity-90 transition-opacity disabled:opacity-50 flex items-center gap-2"
-              disabled={saving}
-            >
-              {saving ? <><Spinner size="sm" /> Saving…</> : 'Save Changes'}
-            </button>
-          </div>
-        </form>
-      </Modal>
+      <EditCampaignModal
+        showEdit={showEdit}
+        setShowEdit={setShowEdit}
+        handleSaveEdit={handleSaveEdit}
+        editName={editName}
+        setEditName={setEditName}
+        editGroupIds={editGroupIds}
+        setEditGroupIds={setEditGroupIds}
+        groupNamesById={groupNamesById}
+        editCampusMap={editCampusMap}
+        setEditCampusMap={setEditCampusMap}
+        eventAttendanceEnabled={eventAttendanceEnabled}
+        editEventIds={editEventIds}
+        setEditEventIds={setEditEventIds}
+        editEventLabels={editEventLabels}
+        setEditEventLabels={setEditEventLabels}
+        editFormId={editFormId}
+        setEditFormId={setEditFormId}
+        editDueDate={editDueDate}
+        setEditDueDate={setEditDueDate}
+        editTemplate={editTemplate}
+        setEditTemplate={setEditTemplate}
+        saveError={saveError}
+        saving={saving}
+      />
 
       {/* Add Person modal */}
-      <Modal
-        isOpen={showAddPerson}
-        onClose={() => setShowAddPerson(false)}
-        title="Add Person from CCB"
-        size="md"
-      >
-        <div className="space-y-4">
-          <input
-            type="text"
-            className="w-full bg-zinc-700 border border-zinc-600 text-white placeholder-slate-400 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
-            placeholder="Search by name or phone…"
-            value={searchQuery}
-            onChange={e => handleSearchChange(e.target.value)}
-            autoFocus
-          />
-
-          {searchError && (
-            <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-400">
-              {searchError}
-            </div>
-          )}
-
-          <div className="overflow-y-auto max-h-72 -mx-1 px-1">
-            {searching && (
-              <div className="flex justify-center py-8">
-                <Spinner />
-              </div>
-            )}
-
-            {!searching && searchQuery.trim().length >= 2 && searchResults.length === 0 && (
-              <p className="text-center text-slate-500 text-sm py-8">No results found.</p>
-            )}
-
-            {!searching && searchQuery.trim().length < 2 && (
-              <p className="text-center text-slate-500 text-sm py-8">Type at least 2 characters to search.</p>
-            )}
-
-            {searchResults.length > 0 && (
-              <div className="divide-y divide-zinc-800/70 rounded-lg border border-zinc-700 overflow-hidden">
-                {searchResults.map(ind => {
-                  const isAdded = addedIds.has(ind.id);
-                  const isAdding = addingId === ind.id;
-                  const phone = ind.mobilePhone || ind.phone;
-                  return (
-                    <div key={ind.id} className="flex items-center gap-3 px-3 py-2.5 bg-zinc-800/60">
-                      <div className="flex-1 min-w-0">
-                        <p className="font-medium text-sm text-slate-200">{ind.fullName}</p>
-                        <p className="text-xs text-slate-500 truncate">
-                          {[ind.email, phone].filter(Boolean).join(' · ') || 'No contact info'}
-                        </p>
-                      </div>
-                      <button
-                        className={`flex-shrink-0 px-3 py-1 rounded-lg text-xs font-medium transition-colors ${
-                          isAdded
-                            ? 'bg-green-500/20 text-green-400 border border-green-500/30 cursor-default'
-                            : 'bg-slate-700 hover:bg-slate-600 text-slate-200 border border-zinc-600'
-                        }`}
-                        disabled={isAdded || isAdding}
-                        onClick={() => !isAdded && handleAddPerson(ind)}
-                      >
-                        {isAdding ? <Spinner size="sm" /> : isAdded ? 'Added' : 'Add'}
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          <div className="pt-3 border-t border-zinc-800 flex items-center justify-between gap-4">
-            <p className="text-xs text-slate-600 flex-1">
-              People added here appear in the Missing tab. Run Reconcile to check their form status.
-            </p>
-            <button
-              className="text-slate-400 hover:text-white px-3 py-1.5 rounded-lg text-sm transition-colors hover:bg-zinc-800"
-              onClick={() => setShowAddPerson(false)}
-            >
-              Done
-            </button>
-          </div>
-        </div>
-      </Modal>
+      <AddPersonModal
+        showAddPerson={showAddPerson}
+        setShowAddPerson={setShowAddPerson}
+        searchQuery={searchQuery}
+        handleSearchChange={handleSearchChange}
+        searchError={searchError}
+        searching={searching}
+        searchResults={searchResults}
+        addedIds={addedIds}
+        addingId={addingId}
+        handleAddPerson={handleAddPerson}
+      />
 
       {/* Follow-up modal */}
       <Modal
