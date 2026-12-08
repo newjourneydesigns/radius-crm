@@ -20,6 +20,9 @@ const eslintConfig = [
       'react-hooks/refs': 'warn',
       'react-hooks/purity': 'warn',
       'react-hooks/incompatible-library': 'warn',
+      // eslint-config-next 16 now applies this to app/ too; the few plain <a>
+      // links (e.g. logout) are deliberate full-page navigations.
+      '@next/next/no-html-link-for-pages': 'warn',
     },
   },
   {

@@ -38,7 +38,7 @@ function FormsListInner() {
   const [error, setError] = useState<string | null>(null);
 
   const [filterStatus, setFilterStatus] = useState<'all' | 'active' | 'inactive'>('all');
-  const [filterBoardId, setFilterBoardId] = useState<string>(searchParams.get('board') || '');
+  const [filterBoardId, setFilterBoardId] = useState<string>(searchParams?.get('board') || '');
 
   // Create modal
   const [showCreate, setShowCreate] = useState(false);

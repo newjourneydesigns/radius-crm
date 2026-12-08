@@ -19,7 +19,7 @@ function wasUpdated(article: BlogArticle): boolean {
 }
 
 export default function BlogArticlePage() {
-  const { slug } = useParams<{ slug: string }>();
+  const slug = useParams<{ slug: string }>()?.slug;
   const [article, setArticle] = useState<BlogArticle | null>(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);

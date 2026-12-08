@@ -2,9 +2,7 @@
 const nextConfig = {
   // Remove static export for now since we have dynamic routes with database dependencies
   trailingSlash: true,
-  typescript: {
-    ignoreBuildErrors: true
-  },
+  // Types are checked by `next build`; ESLint runs in CI (.github/workflows/ci.yml).
   images: {
     unoptimized: true
   },

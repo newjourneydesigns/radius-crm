@@ -15,7 +15,7 @@ function VerifyContent() {
     ran.current = true;
 
     // Determine redirect target from query params or hash
-    const raw = searchParams.get('next') || '/event-summary-tracker';
+    const raw = searchParams?.get('next') || '/event-summary-tracker';
     let next = raw;
     if (!next.startsWith('/') || next.startsWith('//') || next.startsWith('/login') || next.startsWith('/auth')) {
       next = '/event-summary-tracker';

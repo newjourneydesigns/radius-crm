@@ -247,9 +247,9 @@ async function buildCardsData(
   // Resolve board names for any boards the user's created cards live on but that
   // aren't already in boardMap (e.g. shared boards they don't own). Only non-
   // archived boards get a name; cards on archived boards are dropped below.
-  const createdCards = (createdCardsRes.data || []) as RawCard[];
+  const createdCards = (createdCardsRes.data || []) as unknown as RawCard[];
   const missingCreatedBoardIds = Array.from(new Set(
-    createdCards.map((c) => c.board_id).filter((id): id is string => Boolean(id) && !boardMap.has(id))
+    createdCards.map((c) => c.board_id).filter((id): id is string => id !== null && !boardMap.has(id))
   ));
   if (missingCreatedBoardIds.length > 0) {
     const { data: createdBoardsRaw } = await supabase

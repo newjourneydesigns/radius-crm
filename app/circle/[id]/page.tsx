@@ -250,7 +250,7 @@ export default function CircleLeaderProfilePage() {
       const evals = evalsResult.data || [];
       const directRow = directResult.data?.[0] || null;
 
-      let answersByEval: Record<number, Record<string, 'yes' | 'no' | 'unsure' | null>> = {};
+      const answersByEval: Record<number, Record<string, 'yes' | 'no' | 'unsure' | null>> = {};
       if (evals.length > 0) {
         const { data: answers } = await supabase
           .from('leader_category_answers')
@@ -496,7 +496,7 @@ export default function CircleLeaderProfilePage() {
         
         // Find the most recent Saturday at 11:59:59 PM CT
         const dayOfWeek = ctTime.getDay(); // 0 = Sunday, 6 = Saturday
-        let daysToLastSaturday = dayOfWeek === 6 ? 0 : (dayOfWeek + 1);
+        const daysToLastSaturday = dayOfWeek === 6 ? 0 : (dayOfWeek + 1);
         
         const lastSaturday = new Date(ctTime);
         lastSaturday.setDate(ctTime.getDate() - daysToLastSaturday);
@@ -536,7 +536,7 @@ export default function CircleLeaderProfilePage() {
     
     // Find the most recent Saturday at 11:59:59 PM CT
     const dayOfWeek = ctTime.getDay(); // 0 = Sunday, 6 = Saturday
-    let daysToLastSaturday = dayOfWeek === 6 ? 0 : (dayOfWeek + 1);
+    const daysToLastSaturday = dayOfWeek === 6 ? 0 : (dayOfWeek + 1);
     
     const lastSaturday = new Date(ctTime);
     lastSaturday.setDate(ctTime.getDate() - daysToLastSaturday);

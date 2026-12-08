@@ -1,5 +1,6 @@
 {
   "compilerOptions": {
+    "target": "es2017",
     "lib": [
       "dom",
       "dom.iterable",
@@ -21,8 +22,7 @@
         "name": "next"
       }
     ],
-    "strictNullChecks": true,
-    "target": "ES2017"
+    "strictNullChecks": true
   },
   "ts-node": {
     "comment": "CLI scripts run under ts-node as CommonJS; Next's build ignores this block and keeps the esnext module setting above.",
@@ -32,7 +32,8 @@
   },
   "exclude": [
     "netlify",
-    "node_modules"
+    "node_modules",
+    "boards-starter"
   ],
   "include": [
     "next-env.d.ts",
