@@ -96,6 +96,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
       .from('follow_up_campaign_people')
       .select('id, ccb_individual_id, first_name, last_name, attended')
       .eq('campaign_id', params.id)
+      .order('id')
       .range(from, to),
   );
 
@@ -122,6 +123,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
       .from('follow_up_campaign_people')
       .select('reconcile_status, contacted_at, attended')
       .eq('campaign_id', params.id)
+      .order('id')
       .range(from, to),
   );
   const counts = computeCounts(allPeople);

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createCCBClient } from '../../../../lib/ccb/ccb-client';
+import { fetchAllRowsIn } from '../../../../lib/fetchAllRows';
 
 function getServiceClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -99,12 +100,18 @@ export async function POST(request: NextRequest) {
   // 2. Find which of those leaders already have a cached roster
   const leaderIds = allMatchingLeaders.map((l) => l.id);
 
-  const { data: cachedLeaderIds } = await supabase
-    .from('circle_roster_cache')
-    .select('circle_leader_id')
-    .in('circle_leader_id', leaderIds);
+  // One row per cached member, so this runs to thousands of rows; page it. A
+  // truncated read re-fetched rosters from CCB for leaders that had one cached.
+  const cachedLeaderIds = await fetchAllRowsIn(leaderIds, (chunk, from, to) =>
+    supabase
+      .from('circle_roster_cache')
+      .select('circle_leader_id')
+      .in('circle_leader_id', chunk)
+      .order('circle_leader_id')
+      .order('ccb_individual_id')
+      .range(from, to));
 
-  const cachedSet = new Set((cachedLeaderIds || []).map((r) => r.circle_leader_id));
+  const cachedSet = new Set(cachedLeaderIds.map((r) => r.circle_leader_id));
 
   const missing = allMatchingLeaders.filter((l) => !cachedSet.has(l.id));
 

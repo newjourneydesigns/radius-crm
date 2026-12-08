@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createCCBClient } from '../../../../lib/ccb/ccb-client';
 import { createServiceSupabaseClient, getUserFromAuthHeader } from '../../../../lib/server-supabase';
+import { fetchAllRows } from '../../../../lib/fetchAllRows';
+
+const USAGE_ROW_CEILING = 25000;
 
 type GroupBy = 'hour' | 'day' | 'week';
 
@@ -86,14 +89,21 @@ export async function GET(request: NextRequest) {
     .gte('created_at', start.toISOString())
     .lte('created_at', end.toISOString())
     .order('created_at', { ascending: false })
-    .limit(1000);
+    .order('id', { ascending: false });
 
   if (service) query = query.eq('ccb_service', service);
   if (status === 'failed') query = query.eq('success', false);
   if (status === '429') query = query.eq('status_code', 429);
 
+  // `.limit(1000)` was also the server's row cap, so every total on this page
+  // (calls this month, failures, 429s, averages) stopped counting at 1,000.
+  // Page instead, with a ceiling so a wide date range can't run unbounded.
+  const requestsPromise = fetchAllRows<any>((from, to) => query.range(from, to), { maxRows: USAGE_ROW_CEILING })
+    .then((data) => ({ data, error: null as { message: string } | null }))
+    .catch((err: Error) => ({ data: null as any[] | null, error: { message: err.message } }));
+
   const [{ data: requests, error: requestsError }, { data: rateLimits }, { data: dailyStatus }, { data: alerts }] = await Promise.all([
-    query,
+    requestsPromise,
     supabase.from('ccb_api_rate_limits').select('*').order('updated_at', { ascending: false }),
     supabase.from('ccb_api_daily_status').select('*').order('created_at', { ascending: false }).limit(1),
     supabase.from('ccb_api_alerts').select('*').is('resolved_at', null).order('created_at', { ascending: false }).limit(20),
@@ -157,6 +167,7 @@ export async function GET(request: NextRequest) {
       averageResponseTime: filtered.length ? Math.round(durationTotal / filtered.length) : 0,
       mostUsedService: mostUsedService ? { service: mostUsedService[0], count: mostUsedService[1] } : null,
       currentDailyUsage: dailyStatus?.[0] || null,
+      truncated: (requests?.length ?? 0) >= USAGE_ROW_CEILING,
     },
     graph: Array.from(graphBuckets.values()).sort((a, b) => a.timestamp.localeCompare(b.timestamp)),
     rateLimits: (rateLimits || []).map((row) => ({ ...row, label: rateLimitStatus(row) })),

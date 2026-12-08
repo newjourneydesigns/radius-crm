@@ -1,5 +1,6 @@
 import { useState, useCallback, useMemo } from 'react';
 import { supabase, ScorecardRating, CircleLeader, ScorecardDimension } from '../lib/supabase';
+import { fetchAllRowsIn } from '../lib/fetchAllRows';
 import { calculateSuggestedScore, getFinalScore, AnswerValue } from '../lib/evaluationQuestions';
 
 export interface EffectiveScores {
@@ -84,33 +85,40 @@ export const useProgressDashboard = () => {
       }
 
       // Fetch direct scores and evaluations in parallel
-      const [scoresRes, evalsRes] = await Promise.all([
-        supabase
-          .from('circle_leader_scores')
-          .select('*')
-          .in('circle_leader_id', leaderIds)
-          .order('scored_date', { ascending: false }),
-        supabase
-          .from('leader_category_evaluations')
-          .select('*')
-          .in('leader_id', leaderIds),
+      // Scores accumulate per leader over time and every evaluation carries a
+      // row per question, so all three reads pass the 1000-row cap; page them.
+      const [scores, evals] = await Promise.all([
+        fetchAllRowsIn<ScorecardRating, number>(leaderIds, (chunk, from, to) =>
+          supabase
+            .from('circle_leader_scores')
+            .select('*')
+            .in('circle_leader_id', chunk)
+            .order('scored_date', { ascending: false })
+            .order('id', { ascending: false })
+            .range(from, to)),
+        fetchAllRowsIn<EvalRow, number>(leaderIds, (chunk, from, to) =>
+          supabase
+            .from('leader_category_evaluations')
+            .select('*')
+            .in('leader_id', chunk)
+            .order('id')
+            .range(from, to)),
       ]);
 
-      if (scoresRes.error) throw scoresRes.error;
-      setAllScores(scoresRes.data || []);
+      // Chunks come back in leader order; keep the newest-first contract.
+      scores.sort((a, b) => (b.scored_date ?? '').localeCompare(a.scored_date ?? ''));
+      setAllScores(scores);
 
       // Load evaluation answers
-      const evals: EvalRow[] = evalsRes.data || [];
       const evalIds = evals.map(e => e.id);
-      let answers: AnswerRow[] = [];
-
-      if (evalIds.length > 0) {
-        const { data: answerData } = await supabase
+      const answers: AnswerRow[] = await fetchAllRowsIn<AnswerRow, number>(evalIds, (chunk, from, to) =>
+        supabase
           .from('leader_category_answers')
           .select('*')
-          .in('evaluation_id', evalIds);
-        answers = answerData || [];
-      }
+          .in('evaluation_id', chunk)
+          .order('evaluation_id')
+          .order('question_key')
+          .range(from, to));
 
       // Group answers by evaluation id
       const answersByEval = new Map<number, Record<string, AnswerValue>>();

@@ -87,6 +87,8 @@ const loadRosterCounts = async () => {
       .from('circle_roster_cache')
       .select('circle_leader_id')
       .eq('is_active', true)
+      .order('circle_leader_id')
+      .order('ccb_individual_id')
       .range(from, from + ROSTER_COUNT_PAGE_SIZE - 1);
 
     if (error) {
