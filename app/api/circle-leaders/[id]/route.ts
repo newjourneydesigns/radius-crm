@@ -3,10 +3,8 @@ import { getRequestUserClient } from '../../../../lib/server-supabase';
 
 const ALLOWED_FIELDS = ['frequency', 'day', 'time', 'meeting_start_date', 'ccb_group_id', 'ccb_profile_link'] as const;
 
-export async function PATCH(
-  request: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function PATCH(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const auth = await getRequestUserClient(request);
   if (auth.response) return auth.response;
   const { supabase } = auth;

@@ -7,13 +7,18 @@ export const dynamic = 'force-dynamic';
 
 // Server component: the leader (and the header name) come straight from the
 // session cookie, so there's no client /me round trip and no name flash.
-export default async function TeamsGroupLayout({
-  children,
-  params,
-}: {
-  children: ReactNode;
-  params: { categoryId: string };
-}) {
+export default async function TeamsGroupLayout(
+  props: {
+    children: ReactNode;
+    params: Promise<{ categoryId: string }>;
+  }
+) {
+  const params = await props.params;
+
+  const {
+    children
+  } = props;
+
   const leader = await getSessionLeader();
   if (!leader) redirect('/teams-toolkit/');
 

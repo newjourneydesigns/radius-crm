@@ -15,7 +15,8 @@ export const dynamic = 'force-dynamic';
 // The profile also carries a birthday, so we store that in the same write. It
 // costs nothing extra here and feeds the under-18 gate on the campaign's send
 // paths.
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const user = await getUserFromAuthHeader(req);
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 

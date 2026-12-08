@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, use } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useAuth } from '../../../contexts/AuthContext';
@@ -75,13 +75,18 @@ function methodLabel(method: string | undefined): string {
   return method ? (map[method] || method) : '';
 }
 
-export default function CircleLeaderLayout({
-  children,
-  params,
-}: {
-  children: React.ReactNode;
-  params: { id: string };
-}) {
+export default function CircleLeaderLayout(
+  props: {
+    children: React.ReactNode;
+    params: Promise<{ id: string }>;
+  }
+) {
+  const params = use(props.params);
+
+  const {
+    children
+  } = props;
+
   const { isAdmin } = useAuth();
   const pathname = usePathname().replace(/\/$/, '');
   const id = params.id;

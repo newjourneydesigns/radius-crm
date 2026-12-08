@@ -26,10 +26,8 @@ function supabaseAdmin(): SupabaseClient {
   return supabaseAdminClient;
 }
 
-export async function PUT(
-  request: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function PUT(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     // Verify admin access
     const { isAdmin, error: adminAuthError } = await verifyAdminAccessDemo(request);

@@ -269,7 +269,7 @@ function CalendarManager({
   onToggle: (id: string, enabled: boolean) => void;
   onRemove: (id: string) => void;
   onClose: () => void;
-  anchorRef: React.RefObject<HTMLElement>;
+  anchorRef: React.RefObject<HTMLElement | null>;
 }) {
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');

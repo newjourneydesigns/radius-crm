@@ -185,11 +185,11 @@ async function fetchEventsByGroupNamePrefixFast(
 }
 
 type PageProps = {
-  searchParams?: {
+  searchParams?: Promise<{
     prefix?: string;   // e.g., LVT | S1 |
     start?: string;    // YYYY-MM-DD
     end?: string;      // YYYY-MM-DD
-  };
+  }>;
 };
 
 // Avoid caching while you iterate on this page
@@ -214,7 +214,8 @@ function buildQueryHref(basePath: string, params: { prefix: string; start: strin
   return `${basePath}?${usp.toString()}`;
 }
 
-export default async function CCBEventsPage({ searchParams }: PageProps) {
+export default async function CCBEventsPage(props: PageProps) {
+  const searchParams = await props.searchParams;
   // Defaults for quick testing; override via /ccb-events?prefix=...&start=YYYY-MM-DD&end=YYYY-MM-DD
   const prefix = searchParams?.prefix ?? "LVT | S1 |";
   const startStr = searchParams?.start ?? "2025-08-01";

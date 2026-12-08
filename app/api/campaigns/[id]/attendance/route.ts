@@ -25,7 +25,8 @@ const normName = (s: string | null | undefined) => (s || '').toLowerCase().trim(
 // campaign people as attended. Split out of reconcile so the (slow, per-event)
 // attendance sweep runs on demand instead of on every reconcile. All events are
 // fetched in parallel. Additive: never clears an existing check-in.
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const auth = await requireAdmin(req);
   if (auth.response) return auth.response;
 

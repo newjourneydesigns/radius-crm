@@ -15,7 +15,7 @@ export const dynamic = 'force-dynamic';
 export default async function StudentToolkitOnboardingPage() {
   // On the dedicated student host the toolkit is served at the root, so every
   // link here drops the /student-toolkit prefix instead of eating a 308.
-  const hostname = (headers().get('host') || '').split(':')[0];
+  const hostname = ((await headers()).get('host') || '').split(':')[0];
   const cleanHost = isStudentToolkitHostName(hostname);
 
   const leader = await getSessionStudentLeader();

@@ -64,8 +64,8 @@ const TEMP_SESSION_EXPIRES_COOKIE_NAME = `${SESSION_COOKIE_NAME}_expires`;
 // several auth handshakes a single page load triggers.
 const LAST_SEEN_THROTTLE_MS = 60_000;
 
-function getSessionCookieValue(): string | null {
-  return cookies().get(SESSION_COOKIE_NAME)?.value ?? null;
+async function getSessionCookieValue(): Promise<string | null> {
+  return (await cookies()).get(SESSION_COOKIE_NAME)?.value ?? null;
 }
 
 function getRequestIp(req: Request): string | null {
@@ -100,8 +100,8 @@ function isMigrationMissingError(err: unknown): boolean {
   );
 }
 
-function getTemporarySessionExpiresMs(): number | null {
-  const raw = cookies().get(TEMP_SESSION_EXPIRES_COOKIE_NAME)?.value ?? null;
+async function getTemporarySessionExpiresMs(): Promise<number | null> {
+  const raw = (await cookies()).get(TEMP_SESSION_EXPIRES_COOKIE_NAME)?.value ?? null;
   if (!raw) return null;
   const expiresMs = Number(raw);
   return Number.isFinite(expiresMs) ? expiresMs : null;
@@ -133,8 +133,8 @@ function clearTemporarySessionExpiresCookie(res: NextResponse): NextResponse {
   return res;
 }
 
-function isTemporarySessionExpired(): boolean {
-  const expiresMs = getTemporarySessionExpiresMs();
+async function isTemporarySessionExpired(): Promise<boolean> {
+  const expiresMs = await getTemporarySessionExpiresMs();
   return expiresMs !== null && Date.now() >= expiresMs;
 }
 
@@ -153,9 +153,9 @@ function setSessionCookie(res: NextResponse, token: string, maxAgeSeconds = SESS
 
 /** Read the session cookie and return the verified leader_id, or null. */
 export async function getSessionLeaderId(): Promise<string | null> {
-  const c = getSessionCookieValue();
+  const c = await getSessionCookieValue();
   if (!c) return null;
-  if (isTemporarySessionExpired()) return null;
+  if (await isTemporarySessionExpired()) return null;
 
   const tokenHash = hashSessionToken(c);
   const supabase = createServiceSupabaseClient();
@@ -184,9 +184,9 @@ export async function getSessionLeaderId(): Promise<string | null> {
  * each paying for the round trips independently.
  */
 export const getSessionLeader = cache(async function getSessionLeader(): Promise<SessionLeader | null> {
-  const token = getSessionCookieValue();
+  const token = await getSessionCookieValue();
   if (!token) return null;
-  if (isTemporarySessionExpired()) return null;
+  if (await isTemporarySessionExpired()) return null;
 
   const supabase = createServiceSupabaseClient();
   const tokenHash = hashSessionToken(token);
@@ -303,10 +303,10 @@ export async function attachSessionCookie(
 }
 
 /** Refresh the persistent cookie max-age for the current request token. */
-export function refreshSessionCookie(res: NextResponse): NextResponse {
-  const token = getSessionCookieValue();
+export async function refreshSessionCookie(res: NextResponse): Promise<NextResponse> {
+  const token = await getSessionCookieValue();
   if (!token) return res;
-  const temporaryExpiresMs = getTemporarySessionExpiresMs();
+  const temporaryExpiresMs = await getTemporarySessionExpiresMs();
   if (temporaryExpiresMs !== null) {
     const remainingSeconds = Math.max(0, Math.floor((temporaryExpiresMs - Date.now()) / 1000));
     if (remainingSeconds <= 0) return clearSessionCookie(res);
@@ -318,7 +318,7 @@ export function refreshSessionCookie(res: NextResponse): NextResponse {
 }
 
 export async function revokeCurrentSession(): Promise<void> {
-  const token = getSessionCookieValue();
+  const token = await getSessionCookieValue();
   if (!token) return;
   const supabase = createServiceSupabaseClient();
   await supabase
