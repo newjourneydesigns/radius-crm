@@ -32,7 +32,7 @@ SET search_path = public
 AS $fn$
   SELECT EXISTS (
     SELECT 1 FROM public.users u
-    WHERE u.id = auth.uid() AND u.role IN ('ACPD', 'admin')
+    WHERE u.id = auth.uid() AND u.role::text IN ('ACPD', 'admin')
   );
 $fn$;
 
