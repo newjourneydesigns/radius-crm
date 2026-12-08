@@ -3,6 +3,17 @@
     "date": "2026-12-08",
     "date_display": "December 8, 2026",
     "date_iso": "2026-12-08",
+    "id": "lock-down-leader-update-routes",
+    "type": "fix",
+    "category": "Security",
+    "page": "/import-circles",
+    "description": "Closed several back-end doors that didn't check who was asking. The mass update on the import pages, the week summary sync, and the CCB custom field sync now require you to be signed in (the custom field sync requires an admin), and a CCB test tool is now switched off outside development. The CSV import on the Import page also works again: it was being turned away because it never sent your sign-in.",
+    "version": "2.61.4"
+  },
+  {
+    "date": "2026-12-08",
+    "date_display": "December 8, 2026",
+    "date_iso": "2026-12-08",
     "id": "ccb-event-management-large-deletes",
     "type": "fix",
     "category": "CCB Event Management",

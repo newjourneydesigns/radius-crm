@@ -9,6 +9,10 @@ const TEST_GROUP_ID = '3850';
 // GET — list upcoming + recent events for the test group with occurrences,
 // so you can grab an eventId + occurrence datetime to feed the POST.
 export async function GET(req: Request) {
+  if (process.env.NODE_ENV !== 'development') {
+    return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  }
+
   try {
     const url = new URL(req.url);
     const mode = url.searchParams.get('mode');
@@ -42,6 +46,10 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  if (process.env.NODE_ENV !== 'development') {
+    return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  }
+
   const url = new URL(req.url);
   if (url.searchParams.get('confirm') !== 'yes') {
     return NextResponse.json(
