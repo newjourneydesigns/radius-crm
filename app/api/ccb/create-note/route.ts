@@ -77,7 +77,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Note content is empty after stripping formatting' }, { status: 400 });
     }
 
-    const context = await getCCBRequestContext(req);
+    const context = await getCCBRequestContext(req, {
+      module: 'Circle Notes',
+      action: 'Create Individual Note',
+      direction: 'push',
+    });
     const ccb = createCCBClient(context);
     await ccb.createIndividualNote(individualId, plainText);
 

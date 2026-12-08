@@ -23,7 +23,7 @@ export const formatTime12 = (t?: string) => {
   if (!t) return '';
   const m = t.match(/^(\d{1,2}):?(\d{2})?$/);
   if (!m) return t;
-  let h = parseInt(m[1], 10);
+  const h = parseInt(m[1], 10);
   const min = m[2] || '00';
   if (h === 0) return `12:${min} AM`;
   if (h === 12) return `12:${min} PM`;

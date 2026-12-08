@@ -2,14 +2,11 @@
 const nextConfig = {
   // Remove static export for now since we have dynamic routes with database dependencies
   trailingSlash: true,
-  // Netlify runs `next build` which includes ESLint by default.
-  // This repo currently has a number of lint violations that are non-fatal at runtime,
-  // so we skip lint during CI builds to avoid blocking deploys.
+  // ESLint and TypeScript are enforced in CI (.github/workflows/ci.yml), which
+  // gates every PR. The build still type-checks; skipping lint here keeps
+  // Netlify build minutes down since CI already ran it.
   eslint: {
     ignoreDuringBuilds: true
-  },
-  typescript: {
-    ignoreBuildErrors: true
   },
   images: {
     unoptimized: true
