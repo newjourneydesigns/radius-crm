@@ -1,9 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { supabase } from '../../../lib/supabase';
+import { getRequestUserClient } from '../../../lib/server-supabase';
 
 // GET /api/evaluations?leader_id=123           — all 4 categories for a leader
 // GET /api/evaluations?leader_id=123&category=reach — one category
 export async function GET(request: NextRequest) {
+  const auth = await getRequestUserClient(request);
+  if (auth.response) return auth.response;
+  const { supabase } = auth;
+
   try {
     const { searchParams } = new URL(request.url);
     const leaderId = searchParams.get('leader_id');
@@ -69,6 +73,10 @@ export async function GET(request: NextRequest) {
 // POST /api/evaluations — upsert an evaluation with answers
 // Body: { leader_id, category, manual_override_score?, context_notes?, answers: { question_key: 'yes'|'no'|'unsure'|null } }
 export async function POST(request: NextRequest) {
+  const auth = await getRequestUserClient(request);
+  if (auth.response) return auth.response;
+  const { supabase, user } = auth;
+
   try {
     const body = await request.json();
     const { leader_id, category, manual_override_score, context_notes, answers } = body;
@@ -88,7 +96,6 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const { data: { user } } = await supabase.auth.getUser();
 
     // Upsert evaluation
     const { data: evaluation, error: evalError } = await supabase
@@ -160,6 +167,10 @@ export async function POST(request: NextRequest) {
 
 // DELETE /api/evaluations?leader_id=123&category=reach — clear an evaluation
 export async function DELETE(request: NextRequest) {
+  const auth = await getRequestUserClient(request);
+  if (auth.response) return auth.response;
+  const { supabase } = auth;
+
   try {
     const { searchParams } = new URL(request.url);
     const leaderId = searchParams.get('leader_id');

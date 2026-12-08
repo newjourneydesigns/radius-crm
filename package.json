@@ -1,6 +1,6 @@
 {
   "name": "radius",
-  "version": "2.61.5",
+  "version": "2.61.6",
   "private": true,
   "engines": {
     "node": ">=20.19.0"
@@ -19,7 +19,9 @@
     "import:summer-circles": "npx ts-node scripts/import-summer-circles.ts",
     "backfill:summer-circle-times": "npx ts-node scripts/backfill-summer-circle-times.ts",
     "provision:starter-boards": "npx ts-node scripts/provision-starter-boards.ts",
-    "verify:group-search": "npx ts-node scripts/verify-group-search.ts"
+    "verify:group-search": "npx ts-node scripts/verify-group-search.ts",
+    "test": "vitest run",
+    "typecheck": "scripts/check-type-baseline.sh"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
@@ -76,6 +78,7 @@
     "postcss": "^8.5.6",
     "tailwindcss": "^3.4.17",
     "typescript": "^5",
+    "vitest": "^3.2.7",
     "ws": "^8.21.0"
   }
 }

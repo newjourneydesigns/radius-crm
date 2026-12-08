@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '../../lib/supabase';
+import { fetchAllRows } from '../../lib/campaigns/fetchAllRows';
 import ConfirmModal from '../ui/ConfirmModal';
 import FollowUpDateModal from './FollowUpDateModal';
 
@@ -264,11 +265,21 @@ export default function FilterPanel({
       }
 
       // Get the latest note for each leader
-      const { data: notes, error: notesError } = await supabase
-        .from('notes')
-        .select('circle_leader_id, content, created_at')
-        .in('circle_leader_id', validLeaderIds)
-        .order('created_at', { ascending: false });
+      // Leaders can have thousands of notes between them; page past the
+      // 1000-row cap so a leader whose latest note is older isn't dropped.
+      let notes: { circle_leader_id: number; content: string; created_at: string }[] | null = null;
+      let notesError: Error | null = null;
+      try {
+        notes = await fetchAllRows((from, to) => supabase
+          .from('notes')
+          .select('circle_leader_id, content, created_at')
+          .in('circle_leader_id', validLeaderIds)
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: false })
+          .range(from, to));
+      } catch (err) {
+        notesError = err as Error;
+      }
 
       if (notesError) {
         console.error('Error loading notes for follow-up leaders:', notesError);

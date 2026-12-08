@@ -9,6 +9,11 @@ import type { TodayCardsData } from '../app/api/today/cards/route';
 import type { CardDigestItem, ChecklistDigestItem } from '../lib/emailService';
 import type { CardPriority } from '../lib/supabase';
 
+async function authHeaders(): Promise<Record<string, string>> {
+  const { data: { session } } = await supabase.auth.getSession();
+  return session ? { Authorization: `Bearer ${session.access_token}` } : {};
+}
+
 export type TodayData = TodayCoreData & TodayCardsData;
 
 // Session-only record of items completed on the Today page this visit.
@@ -391,11 +396,12 @@ export function useTodayData() {
   const markEncouragementSent = useCallback((id: number) => {
     invalidateInFlightFetches();
     setCompleted(prev => ({ ...prev, encouragements: new Set(prev.encouragements).add(id) }));
-    fetch(`/api/acpd-tracking?type=encourage&id=${id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message_type: 'sent' }),
-    }).catch(err => console.error('Failed to mark encouragement sent:', err));
+    authHeaders()
+      .then(headers => fetch(`/api/acpd-tracking?type=encourage&id=${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', ...headers },
+        body: JSON.stringify({ message_type: 'sent' }),
+      })).catch(err => console.error('Failed to mark encouragement sent:', err));
   }, [invalidateInFlightFetches]);
 
   const undoEncouragementSent = useCallback((id: number) => {
@@ -405,11 +411,12 @@ export function useTodayData() {
       next.delete(id);
       return { ...prev, encouragements: next };
     });
-    fetch(`/api/acpd-tracking?type=encourage&id=${id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message_type: 'planned' }),
-    }).catch(err => console.error('Failed to undo encouragement:', err));
+    authHeaders()
+      .then(headers => fetch(`/api/acpd-tracking?type=encourage&id=${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', ...headers },
+        body: JSON.stringify({ message_type: 'planned' }),
+      })).catch(err => console.error('Failed to undo encouragement:', err));
   }, [invalidateInFlightFetches]);
 
   // Follow-up: follow_up_required false (cleared) ⇄ true
