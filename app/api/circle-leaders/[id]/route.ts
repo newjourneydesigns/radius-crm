@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { supabase } from '../../../../lib/supabase';
+import { getRequestUserClient } from '../../../../lib/server-supabase';
 
 const ALLOWED_FIELDS = ['frequency', 'day', 'time', 'meeting_start_date', 'ccb_group_id', 'ccb_profile_link'] as const;
 
@@ -7,6 +7,10 @@ export async function PATCH(
   request: NextRequest,
   { params }: { params: { id: string } }
 ) {
+  const auth = await getRequestUserClient(request);
+  if (auth.response) return auth.response;
+  const { supabase } = auth;
+
   try {
     const id = parseInt(params.id, 10);
     if (isNaN(id)) {
