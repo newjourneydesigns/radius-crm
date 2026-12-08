@@ -1,6 +1,6 @@
 {
   "name": "radius",
-  "version": "2.61.4",
+  "version": "2.61.5",
   "private": true,
   "engines": {
     "node": ">=20.19.0"
@@ -19,7 +19,9 @@
     "import:summer-circles": "npx ts-node scripts/import-summer-circles.ts",
     "backfill:summer-circle-times": "npx ts-node scripts/backfill-summer-circle-times.ts",
     "provision:starter-boards": "npx ts-node scripts/provision-starter-boards.ts",
-    "verify:group-search": "npx ts-node scripts/verify-group-search.ts"
+    "verify:group-search": "npx ts-node scripts/verify-group-search.ts",
+    "test": "vitest run",
+    "typecheck": "scripts/check-type-baseline.sh"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
@@ -32,23 +34,23 @@
     "@fullcalendar/react": "^6.1.19",
     "@fullcalendar/timegrid": "^6.1.19",
     "@supabase/supabase-js": "^2.53.0",
-    "@tiptap/extension-image": "^3.22.5",
-    "@tiptap/extension-link": "^3.22.4",
-    "@tiptap/extension-placeholder": "^3.22.4",
-    "@tiptap/extension-task-item": "^3.22.4",
-    "@tiptap/extension-task-list": "^3.22.4",
-    "@tiptap/extension-text-style": "^3.22.5",
-    "@tiptap/extension-underline": "^3.22.4",
-    "@tiptap/pm": "^3.22.4",
-    "@tiptap/react": "^3.22.4",
-    "@tiptap/starter-kit": "^3.22.4",
+    "@tiptap/extension-image": "^3.35.2",
+    "@tiptap/extension-link": "^3.35.2",
+    "@tiptap/extension-placeholder": "^3.35.2",
+    "@tiptap/extension-task-item": "^3.35.2",
+    "@tiptap/extension-task-list": "^3.35.2",
+    "@tiptap/extension-text-style": "^3.35.2",
+    "@tiptap/extension-underline": "^3.35.2",
+    "@tiptap/pm": "^3.35.2",
+    "@tiptap/react": "^3.35.2",
+    "@tiptap/starter-kit": "^3.35.2",
     "@types/luxon": "^3.7.1",
     "@types/yargs": "^17.0.33",
-    "axios": "^1.11.0",
+    "axios": "^1.22.0",
     "chart.js": "^4.5.1",
     "chrono-node": "^2.9.1",
     "dotenv": "^17.2.1",
-    "fast-xml-parser": "^4.5.3",
+    "fast-xml-parser": "^5.12.1",
     "fuse.js": "^7.1.0",
     "lucide-react": "^1.7.0",
     "luxon": "^3.7.1",
@@ -77,6 +79,7 @@
     "postcss": "^8.5.6",
     "tailwindcss": "^3.4.17",
     "typescript": "^5",
+    "vitest": "^3.2.7",
     "ws": "^8.21.0"
   }
 }

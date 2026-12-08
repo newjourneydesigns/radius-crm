@@ -106,7 +106,10 @@ export default function ImportPage() {
     setMassUpdateResult(null);
     setMassUpdateSelected(new Set());
     try {
-      const res = await fetch('/api/circle-leaders');
+      const token = await getAccessToken();
+      const res = await fetch('/api/circle-leaders', {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
       if (!res.ok) throw new Error('Failed to fetch circle leaders');
       const data = await res.json();
       let leaders: MassUpdateLeader[] = (data.circleLeaders || []).map((l: any) => ({

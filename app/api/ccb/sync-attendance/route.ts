@@ -4,6 +4,7 @@ import { createClient } from '@supabase/supabase-js';
 import { createCCBClient, type LinkRow } from '../../../../lib/ccb/ccb-client';
 import { getCCBRequestContext } from '../../../../lib/ccb/ccb-api-gateway';
 import { getUserFromAuthHeader } from '../../../../lib/server-supabase';
+import { fetchAllRows } from '../../../../lib/campaigns/fetchAllRows';
 import { syncRosterCacheForLeader } from '../../../../lib/ccb/roster-cache';
 import { factsFromAttendanceRows, recordAttendanceFacts, recordEventGroupMap } from '../../../../lib/ccb/attendance-facts';
 import { buildLeaderNameIndex, pairsForUnmappedEvents } from '../../../../lib/ccb/event-group-match';
@@ -622,17 +623,25 @@ export async function GET(request: NextRequest) {
   sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 6);
   const sinceDate = sixMonthsAgo.toISOString().split('T')[0];
 
-  let query = supabase
-    .from('circle_meeting_occurrences')
-    .select('status, meeting_date, synced_at')
-    .gte('meeting_date', sinceDate)
-    .order('meeting_date', { ascending: false });
-
-  if (leaderId) {
-    query = query.eq('leader_id', parseInt(leaderId, 10));
+  // Six months across every circle is well past the 1000-row cap; page it.
+  let stats: { status: string; meeting_date: string; synced_at: string | null }[] | null = null;
+  let error: unknown = null;
+  try {
+    stats = await fetchAllRows((from, to) => {
+      let query = supabase
+        .from('circle_meeting_occurrences')
+        .select('status, meeting_date, synced_at')
+        .gte('meeting_date', sinceDate)
+        .order('meeting_date', { ascending: false })
+        .order('id', { ascending: false });
+      if (leaderId) {
+        query = query.eq('leader_id', parseInt(leaderId, 10));
+      }
+      return query.range(from, to);
+    });
+  } catch (err) {
+    error = err instanceof Error ? err.message : err;
   }
-
-  const { data: stats, error } = await query;
 
   if (error) {
     return NextResponse.json({ error: 'Failed to load stats', details: error }, { status: 500 });

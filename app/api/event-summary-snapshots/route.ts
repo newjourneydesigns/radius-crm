@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import type { EventSummaryState } from '../../../lib/supabase';
 import { getUserFromAuthHeader } from '../../../lib/server-supabase';
+import { fetchAllRows } from '../../../lib/campaigns/fetchAllRows';
 import { verifyAdminAccessDemo } from '../../../lib/auth-middleware';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
@@ -36,18 +37,19 @@ export async function GET(request: NextRequest) {
 
   try {
     const db = getDB();
-    let query = db
-      .from('event_summary_snapshots')
-      .select('circle_leader_id, event_summary_state, captured_at, ccb_event_scheduled, ccb_report_available, week_start_date');
-
-    if (fromDate) {
-      query = query.gte('week_start_date', fromDate).lte('week_start_date', weekStartDate);
-    } else {
-      query = query.eq('week_start_date', weekStartDate);
-    }
-
-    const { data, error } = await query;
-    if (error) throw error;
+    // A from_date range covers many weeks × every circle, past the 1000-row cap.
+    const data = await fetchAllRows((from, to) => {
+      let query = db
+        .from('event_summary_snapshots')
+        .select('circle_leader_id, event_summary_state, captured_at, ccb_event_scheduled, ccb_report_available, week_start_date');
+      query = fromDate
+        ? query.gte('week_start_date', fromDate).lte('week_start_date', weekStartDate)
+        : query.eq('week_start_date', weekStartDate);
+      return query
+        .order('week_start_date', { ascending: true })
+        .order('circle_leader_id', { ascending: true })
+        .range(from, to);
+    });
 
     return NextResponse.json({ snapshots: data ?? [] });
   } catch (err: any) {

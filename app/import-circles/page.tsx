@@ -398,7 +398,9 @@ export default function ImportCirclesPage() {
     setMassUpdateResult(null);
     setMassUpdateSelected(new Set());
     try {
-      const res = await fetch('/api/circle-leaders');
+      const res = await fetch('/api/circle-leaders', {
+        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+      });
       if (!res.ok) throw new Error('Failed to fetch circle leaders');
       const data = await res.json();
       let leaders: MassUpdateLeader[] = (data.circleLeaders || []).map((l: any) => ({
@@ -429,7 +431,7 @@ export default function ImportCirclesPage() {
     } finally {
       setMassUpdateSearching(false);
     }
-  }, [massUpdateFilterField, massUpdateFilterValue]);
+  }, [massUpdateFilterField, massUpdateFilterValue, accessToken]);
 
   // Track last clicked index for shift-click range selection
   const lastClickedIndexRef = useRef<number | null>(null);
