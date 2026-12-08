@@ -55,7 +55,7 @@ function FormEditorInner() {
   const router = useRouter();
   const params = useParams();
   const searchParams = useSearchParams();
-  const formId = params.id as string;
+  const formId = params?.id as string;
 
   const [form, setForm] = useState<BoardForm | null>(null);
   const [boards, setBoards] = useState<ProjectBoard[]>([]);
@@ -80,7 +80,7 @@ function FormEditorInner() {
   const [optionDrafts, setOptionDrafts] = useState<Record<string, string>>({});
 
   const [activeTab, setActiveTab] = useState<'edit' | 'submissions'>(
-    searchParams.get('tab') === 'submissions' ? 'submissions' : 'edit'
+    searchParams?.get('tab') === 'submissions' ? 'submissions' : 'edit'
   );
   const [submissions, setSubmissions] = useState<FormSubmission[]>([]);
   const [loadingSubs, setLoadingSubs] = useState(false);

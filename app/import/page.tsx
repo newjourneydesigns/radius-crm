@@ -6,6 +6,7 @@ import ProtectedRoute from '../../components/ProtectedRoute';
 import { supabase } from '../../lib/supabase';
 import Link from 'next/link';
 import { useToast } from '../../components/ui/ToastProvider';
+import { parseCsv, formatImportPhone, toImportTime, normalizeImportCircleType } from '../../lib/csvImport';
 
 interface CSVRow {
   [key: string]: string;
@@ -202,29 +203,13 @@ export default function ImportPage() {
   };
 
   const parseCSV = (csvText: string) => {
-    const lines = csvText.split('\n').filter(line => line.trim());
-    if (lines.length < 2) {
+    const { headers, rows: data } = parseCsv(csvText);
+    if (headers.length === 0 || data.length === 0) {
       toast('CSV file must have at least a header row and one data row', 'error');
       return;
     }
 
-    // Parse headers
-    const headers = parseCSVLine(lines[0]);
     setCsvHeaders(headers);
-
-    // Parse data rows
-    const data: CSVRow[] = [];
-    for (let i = 1; i < lines.length; i++) {
-      const values = parseCSVLine(lines[i]);
-      if (values.length > 0) {
-        const row: CSVRow = {};
-        headers.forEach((header, index) => {
-          row[header] = values[index] || '';
-        });
-        data.push(row);
-      }
-    }
-
     setCsvData(data);
     
     // Auto-map common fields
@@ -329,28 +314,6 @@ export default function ImportPage() {
     setShowPreview(true);
   };
 
-  const parseCSVLine = (line: string): string[] => {
-    const result: string[] = [];
-    let current = '';
-    let inQuotes = false;
-    
-    for (let i = 0; i < line.length; i++) {
-      const char = line[i];
-      
-      if (char === '"') {
-        inQuotes = !inQuotes;
-      } else if (char === ',' && !inQuotes) {
-        result.push(current.trim());
-        current = '';
-      } else {
-        current += char;
-      }
-    }
-    
-    result.push(current.trim());
-    return result;
-  };
-
   const updateMapping = (csvColumn: string, dbField: string) => {
     setFieldMappings(prev => {
       const filtered = prev.filter(m => m.csvColumn !== csvColumn);
@@ -389,44 +352,16 @@ export default function ImportPage() {
       }
     }
     
-    // Clean up phone numbers
     if (dbField === 'phone') {
-      value = value.replace(/[^\d]/g, '');
-      if (value.length === 10) {
-        value = `(${value.slice(0,3)}) ${value.slice(3,6)}-${value.slice(6)}`;
-      }
+      value = formatImportPhone(value);
     }
     
-    // Format time
     if (dbField === 'time') {
-      // Convert "7:00 PM" format to "19:00" format
-      if (value.includes('PM') && !value.startsWith('12')) {
-        const [time] = value.split(' ');
-        const [hours, minutes] = time.split(':');
-        const hour24 = parseInt(hours) + 12;
-        value = `${hour24}:${minutes}`;
-      } else if (value.includes('AM') && value.startsWith('12')) {
-        value = value.replace('12:', '00:').replace(' AM', '');
-      } else {
-        value = value.replace(' AM', '').replace(' PM', '');
-      }
+      value = toImportTime(value);
     }
-    
-    // Handle circle type mapping
+
     if (dbField === 'circle_type') {
-      const typeMapping: { [key: string]: string } = {
-        'mens': "Men's",
-        'womens': "Women's", 
-        'couples': "Couples",
-        'young adults | mens': "Young Adult | Men's",
-        'young adults | womens': "Young Adult | Women's",
-        'young adult | mens': "Young Adult | Men's",
-        'young adult | womens': "Young Adult | Women's",
-        'coed': "Young Adult | Coed"
-      };
-      
-      const lowercaseValue = value.toLowerCase();
-      value = typeMapping[lowercaseValue] || value;
+      value = normalizeImportCircleType(value);
     }
     
     return value;

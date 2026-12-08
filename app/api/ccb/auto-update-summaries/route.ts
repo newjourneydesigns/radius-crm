@@ -153,7 +153,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Load current states
-    let currentStateMap = new Map<number, EventSummaryState>();
+    const currentStateMap = new Map<number, EventSummaryState>();
 
     if (is_current_week) {
       const { data: rows } = await supabase

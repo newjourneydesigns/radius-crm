@@ -405,7 +405,7 @@ export default function CircleLeaderProfilePage() {
       const evals = evalsResult.data || [];
       const directRow = directResult.data?.[0] || null;
 
-      let answersByEval: Record<number, Record<string, 'yes' | 'no' | 'unsure' | null>> = {};
+      const answersByEval: Record<number, Record<string, 'yes' | 'no' | 'unsure' | null>> = {};
       if (evals.length > 0) {
         const { data: answers } = await supabase
           .from('leader_category_answers')
@@ -651,7 +651,7 @@ export default function CircleLeaderProfilePage() {
         
         // Find the most recent Saturday at 11:59:59 PM CT
         const dayOfWeek = ctTime.getDay(); // 0 = Sunday, 6 = Saturday
-        let daysToLastSaturday = dayOfWeek === 6 ? 0 : (dayOfWeek + 1);
+        const daysToLastSaturday = dayOfWeek === 6 ? 0 : (dayOfWeek + 1);
         
         const lastSaturday = new Date(ctTime);
         lastSaturday.setDate(ctTime.getDate() - daysToLastSaturday);
@@ -691,7 +691,7 @@ export default function CircleLeaderProfilePage() {
     
     // Find the most recent Saturday at 11:59:59 PM CT
     const dayOfWeek = ctTime.getDay(); // 0 = Sunday, 6 = Saturday
-    let daysToLastSaturday = dayOfWeek === 6 ? 0 : (dayOfWeek + 1);
+    const daysToLastSaturday = dayOfWeek === 6 ? 0 : (dayOfWeek + 1);
     
     const lastSaturday = new Date(ctTime);
     lastSaturday.setDate(ctTime.getDate() - daysToLastSaturday);
@@ -3512,7 +3512,7 @@ export default function CircleLeaderProfilePage() {
                     <Link href={`/circle/${leaderId}/scorecard`} className="text-xs font-semibold uppercase tracking-wide text-slate-500 hover:text-blue-400 transition-colors">Scorecard</Link>
                     {scores?.average != null && (
                       <span className="text-sm font-bold text-white">
-                        {scores.average}<span className="text-xs font-normal text-slate-500">/5</span>
+                        {scores?.average}<span className="text-xs font-normal text-slate-500">/5</span>
                       </span>
                     )}
                   </div>
@@ -3672,7 +3672,7 @@ export default function CircleLeaderProfilePage() {
                 <Link href={`/circle/${leaderId}/scorecard`} className="text-xs font-semibold uppercase tracking-wide text-slate-500 hover:text-blue-400 transition-colors">Scorecard</Link>
                 {scores?.average != null && (
                   <span className="text-sm font-bold text-white">
-                    {scores.average}<span className="text-xs font-normal text-slate-500">/5</span>
+                    {scores?.average}<span className="text-xs font-normal text-slate-500">/5</span>
                   </span>
                 )}
               </div>

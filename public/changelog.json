@@ -3,6 +3,28 @@
     "date": "2026-12-08",
     "date_display": "December 8, 2026",
     "date_iso": "2026-12-08",
+    "id": "csv-import-quotes-and-times",
+    "type": "fix",
+    "category": "Import",
+    "page": "/import",
+    "description": "The Circle Leader CSV import now reads quoted fields correctly, including names with commas, notes with quotes, and cells that span lines, so those rows no longer land in the wrong columns. Meeting times written in lowercase, like \"7:00 pm\" or \"6:45 p.m.\", now convert to the right 24-hour time.",
+    "version": "2.61.6"
+  },
+  {
+    "date": "2026-12-08",
+    "date_display": "December 8, 2026",
+    "date_iso": "2026-12-08",
+    "id": "dashboard-card-hooks-fix",
+    "type": "fix",
+    "category": "Dashboard",
+    "page": "/dashboard",
+    "description": "Fixed a hidden flaw in the Dashboard's leader cards that could crash the list if a leader's record came back incomplete while the page was open.",
+    "version": "2.61.6"
+  },
+  {
+    "date": "2026-12-08",
+    "date_display": "December 8, 2026",
+    "date_iso": "2026-12-08",
     "id": "dashboard-latest-note-all-leaders",
     "type": "fix",
     "category": "Dashboard",

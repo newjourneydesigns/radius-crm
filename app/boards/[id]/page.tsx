@@ -53,7 +53,7 @@ const formatTime12 = (t?: string) => {
   if (!t) return '';
   const m = t.match(/^(\d{1,2}):?(\d{2})?$/);
   if (!m) return t;
-  let h = parseInt(m[1], 10);
+  const h = parseInt(m[1], 10);
   const min = m[2] || '00';
   if (h === 0) return `12:${min} AM`;
   if (h === 12) return `12:${min} PM`;
@@ -2221,7 +2221,7 @@ function BoardPage() {
   const params = useParams();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const boardId = params.id as string;
+  const boardId = params?.id as string;
   const { user } = useAuth();
   const {
     board, fetchBoard, updateBoard, deleteBoard: deleteBoardFn,
@@ -2397,7 +2397,7 @@ function BoardPage() {
 
   // Open card from ?card= query param (e.g. deep-linked from Today page)
   useEffect(() => {
-    const cardParam = searchParams.get('card');
+    const cardParam = searchParams?.get('card');
     if (!cardParam || !board) return;
     const card = board.cards.find(c => c.id === cardParam);
     if (card) openCardDetail(card);
@@ -2837,7 +2837,7 @@ function BoardPage() {
 
   // Auto-open card from URL query param (e.g. from calendar click)
   useEffect(() => {
-    const cardId = searchParams.get('card');
+    const cardId = searchParams?.get('card');
     if (cardId && board && !selectedCard) {
       const card = board.cards.find(c => c.id === cardId);
       if (card) {

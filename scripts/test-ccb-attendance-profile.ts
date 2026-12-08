@@ -134,3 +134,6 @@ main().catch((error) => {
   console.error('attendance_profile test failed:', error?.message || error);
   process.exit(1);
 });
+
+// Mark as a module so its top-level names don't collide with sibling scripts.
+export {};

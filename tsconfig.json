@@ -1,5 +1,6 @@
 {
   "compilerOptions": {
+    "target": "es2017",
     "lib": [
       "dom",
       "dom.iterable",
@@ -31,7 +32,8 @@
   },
   "exclude": [
     "netlify",
-    "node_modules"
+    "node_modules",
+    "boards-starter"
   ],
   "include": [
     "next-env.d.ts",

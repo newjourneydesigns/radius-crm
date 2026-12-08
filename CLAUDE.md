@@ -239,7 +239,17 @@ All secrets live in `.env.local` — never hardcode them.
 - Add comments only when the *why* isn't obvious from the code
 - Don't leave `console.log`, dead code, or TODO comments unless explicitly flagged
 - Keep components focused — split when a file is doing too much
-- TypeScript errors are ignored in build (`ignoreBuildErrors: true`) but don't add new `any` types casually
+- The build type-checks and fails on TypeScript errors. Don't add new `any` types casually (ESLint warns on them)
+- CI (`.github/workflows/ci.yml`) runs `npm test`, `npm run typecheck` and `npm run lint` on every PR and push to main; all three must pass
+
+---
+
+## Tests
+
+- Vitest, in `/tests`. Run `npm test`.
+- `tests/helpers/fakeSupabase.ts` is an in-memory Supabase stand-in: `signInAs('ACPD')` returns a token, and `fakeDb.writes` records any write a route attempted. Use it to test API route auth without a database.
+- `tests/api/service-role-guard.test.ts` fails if an API route uses the service role key with no caller check. A route that is meant to be public goes in its `INTENTIONALLY_PUBLIC` list with a reason.
+- Move logic out of pages into `/lib` when you want to test it (see `lib/csvImport.ts`).
 
 ---
 

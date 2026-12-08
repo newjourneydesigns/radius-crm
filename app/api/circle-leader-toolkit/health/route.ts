@@ -71,7 +71,7 @@ export async function POST(req: NextRequest) {
     role: 'Circle Leader',
     campus: leader.campus,
     circle_type: leaderRow?.circle_type ?? null,
-    group_size: body.group_size ?? null,
+    group_size: typeof body.group_size === 'string' ? body.group_size : null,
     answers: (body.answers || {}) as Record<string, number>,
     reflections: (body.reflections || {}) as Record<string, string>,
   });

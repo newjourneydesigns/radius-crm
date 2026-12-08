@@ -52,7 +52,7 @@ export default function BlogPage() {
     ],
     getFn: (obj, path) => {
       if (path[0] === 'descriptionText') return stripHtml(obj.description);
-      return (obj as Record<string, string>)[path[0]] ?? '';
+      return (obj as unknown as Record<string, string>)[path[0] as string] ?? '';
     },
   }), [articles]);
 
