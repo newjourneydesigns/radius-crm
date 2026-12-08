@@ -8,6 +8,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
+import { requireRadiusAdmin } from '../../../lib/auth-middleware';
 import { createServiceSupabaseClient, getUserFromAuthHeader } from '../../../lib/server-supabase';
 
 export const dynamic = 'force-dynamic';
@@ -45,6 +46,9 @@ function pickFields(body: any) {
 }
 
 export async function POST(req: NextRequest) {
+  const denied = await requireRadiusAdmin(req);
+  if (denied) return denied;
+
   const auth = await requireRadiusUser(req);
   if (auth.response) return auth.response;
 
@@ -69,6 +73,9 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PUT(req: NextRequest) {
+  const denied = await requireRadiusAdmin(req);
+  if (denied) return denied;
+
   const auth = await requireRadiusUser(req);
   if (auth.response) return auth.response;
 
@@ -96,6 +103,9 @@ export async function PUT(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  const denied = await requireRadiusAdmin(req);
+  if (denied) return denied;
+
   const auth = await requireRadiusUser(req);
   if (auth.response) return auth.response;
 

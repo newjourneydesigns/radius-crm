@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireRadiusAdmin } from '../../../../../../lib/auth-middleware';
 import { createServiceSupabaseClient, getUserFromAuthHeader } from '../../../../../../lib/server-supabase';
 import { normalizePhone } from '../../../../../../lib/phoneUtils';
 import { computeCounts } from '../../../../../../lib/campaigns/reconcile';
@@ -46,6 +47,9 @@ export async function PATCH(
   const params = await props.params;
   const user = await getUserFromAuthHeader(req);
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const denied = await requireRadiusAdmin(req);
+  if (denied) return denied;
+
 
   const body = await req.json();
   const updates: Record<string, unknown> = {};

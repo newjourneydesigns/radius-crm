@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireRadiusAdmin } from '../../../../../lib/auth-middleware';
 import { createServiceSupabaseClient, getUserFromAuthHeader } from '../../../../../lib/server-supabase';
 import { createCCBClient } from '../../../../../lib/ccb/ccb-client';
 import { getCCBRequestContext } from '../../../../../lib/ccb/ccb-api-gateway';
@@ -17,6 +18,9 @@ export const dynamic = 'force-dynamic';
 // paths.
 export async function POST(req: NextRequest, props: { params: Promise<{ id: string }> }) {
   const params = await props.params;
+  const denied = await requireRadiusAdmin(req);
+  if (denied) return denied;
+
   const user = await getUserFromAuthHeader(req);
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 

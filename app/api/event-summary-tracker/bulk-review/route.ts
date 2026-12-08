@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireRadiusAdmin } from '../../../../lib/auth-middleware';
 import { createClient } from '@supabase/supabase-js';
 import { DateTime } from 'luxon';
 import { createCCBClient } from '../../../../lib/ccb/ccb-client';
@@ -44,6 +45,9 @@ async function getAuthUserId(request: NextRequest): Promise<string | null> {
  * Body: { week_start_date: "YYYY-MM-DD", leader_ids: number[] }
  */
 export async function POST(request: NextRequest) {
+  const denied = await requireRadiusAdmin(request);
+  if (denied) return denied;
+
   try {
     const body = await request.json();
     const { week_start_date, leader_ids } = body as {
