@@ -4,7 +4,6 @@ import { createClient } from '@supabase/supabase-js';
 import { createCCBClient, type LinkRow } from '../../../../lib/ccb/ccb-client';
 import { getCCBRequestContext } from '../../../../lib/ccb/ccb-api-gateway';
 import { getUserFromAuthHeader } from '../../../../lib/server-supabase';
-import { fetchAllRows } from '../../../../lib/campaigns/fetchAllRows';
 import { syncRosterCacheForLeader } from '../../../../lib/ccb/roster-cache';
 import { factsFromAttendanceRows, recordAttendanceFacts, recordEventGroupMap } from '../../../../lib/ccb/attendance-facts';
 import { buildLeaderNameIndex, pairsForUnmappedEvents } from '../../../../lib/ccb/event-group-match';
@@ -518,12 +517,28 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      // 4. Upsert each occurrence CCB actually reported
+      // 4. Upsert every occurrence CCB reported for this leader in one call.
+      // This used to be an upsert, a delete and an insert per meeting, run for
+      // every leader every hour (and ~16 meetings each on the daily semester
+      // pass). Two event ids can report the same date; Postgres rejects one
+      // upsert that touches a row twice, so collapse to what the old sequential
+      // writes left behind: the last record's fields, and the last non-empty
+      // attendee list for that date.
+      const byDate = new Map<string, { record: OccurrenceRow; attendees: OccurrenceRow['attendees'] }>();
       for (const record of ccbRecords) {
-        const { error: occError, data: occ } = await supabase
+        const prior = byDate.get(record.meeting_date);
+        byDate.set(record.meeting_date, {
+          record,
+          attendees: record.attendees.length > 0 ? record.attendees : prior?.attendees ?? [],
+        });
+      }
+
+      if (byDate.size > 0) {
+        const syncedAt = new Date().toISOString();
+        const { data: occRows, error: occError } = await supabase
           .from('circle_meeting_occurrences')
           .upsert(
-            {
+            Array.from(byDate.values()).map(({ record }) => ({
               leader_id: record.leader_id,
               ccb_event_id: record.ccb_event_id,
               meeting_date: record.meeting_date,
@@ -533,51 +548,65 @@ export async function POST(request: NextRequest) {
               visitor_count: record.visitor_count,
               source: record.source,
               raw_payload: record.raw_payload,
-              synced_at: new Date().toISOString(),
-            },
+              synced_at: syncedAt,
+            })),
             { onConflict: 'leader_id,meeting_date' }
           )
-          .select('id')
-          .single();
+          .select('id, meeting_date');
 
         if (occError) {
-          console.error(
-            `Upsert error for leader ${leader.id} on ${record.meeting_date}:`,
-            occError
-          );
-          results.errors++;
-          continue;
-        }
+          console.error(`Upsert error for leader ${leader.id}:`, occError);
+          results.errors += byDate.size;
+        } else {
+          results.synced += occRows?.length ?? 0;
 
-        // 5. Upsert attendees (delete + re-insert)
-        if (occ && record.attendees.length > 0) {
-          await supabase
-            .from('circle_meeting_attendees')
-            .delete()
-            .eq('occurrence_id', occ.id);
+          // 5. Replace attendees (delete + re-insert) for the meetings that
+          // reported any, in one delete and one insert.
+          const occIdByDate = new Map((occRows ?? []).map((o: { id: string; meeting_date: string }) => [o.meeting_date, o.id]));
+          const withAttendees = Array.from(byDate.entries())
+            .filter(([date, { attendees }]) => attendees.length > 0 && occIdByDate.has(date))
+            .map(([date, { attendees }]) => ({ occurrenceId: occIdByDate.get(date)!, attendees }));
 
-          const { error: attError } = await supabase
-            .from('circle_meeting_attendees')
-            .insert(
-              record.attendees.map((a) => ({
-                occurrence_id: occ.id,
-                ccb_individual_id: a.ccb_individual_id,
-                name: a.name,
-                attendance_type: a.attendance_type,
-              }))
-            );
+          if (withAttendees.length > 0) {
+            const { error: delError } = await supabase
+              .from('circle_meeting_attendees')
+              .delete()
+              .in('occurrence_id', withAttendees.map((o) => o.occurrenceId));
 
-          if (attError) {
-            console.error(`Attendee insert error for occurrence ${occ.id}:`, attError);
+            if (delError) {
+              // Inserting on top of the old rows would double every attendee.
+              console.error(`Attendee delete error for leader ${leader.id}:`, delError);
+            } else {
+              const { error: attError } = await supabase
+                .from('circle_meeting_attendees')
+                .insert(
+                  withAttendees.flatMap(({ occurrenceId, attendees }) =>
+                    attendees.map((a) => ({
+                      occurrence_id: occurrenceId,
+                      ccb_individual_id: a.ccb_individual_id,
+                      name: a.name,
+                      attendance_type: a.attendance_type,
+                    }))
+                  )
+                );
+
+              if (attError) {
+                console.error(`Attendee insert error for leader ${leader.id}:`, attError);
+              }
+            }
           }
         }
-
-        results.synced++;
       }
 
       // 6. Refresh roster cache for this leader's group. Members absent from
       // the fresh CCB roster are deactivated (see roster-cache.ts).
-      try {
+      //
+      // Daily full pass only. This is one CCB call per leader; on the hourly
+      // recent-window run it spent ~300 calls an hour (~7,000 a day) of CCB's
+      // quota re-reading rosters that change a few times a week, and undid the
+      // prewarm's "only groups meeting today" limit. discover-events and the
+      // daily pass keep rosters at most a day old.
+      if (lookbackDays === null) try {
         const participants = await ccbClient.getGroupParticipants(String(leader.ccb_group_id));
         const roster = await syncRosterCacheForLeader(supabase, leader.id, String(leader.ccb_group_id), participants);
 
@@ -623,37 +652,42 @@ export async function GET(request: NextRequest) {
   sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 6);
   const sinceDate = sixMonthsAgo.toISOString().split('T')[0];
 
-  // Six months across every circle is well past the 1000-row cap; page it.
-  let stats: { status: string; meeting_date: string; synced_at: string | null }[] | null = null;
-  let error: unknown = null;
-  try {
-    stats = await fetchAllRows((from, to) => {
-      let query = supabase
-        .from('circle_meeting_occurrences')
-        .select('status, meeting_date, synced_at')
-        .gte('meeting_date', sinceDate)
-        .order('meeting_date', { ascending: false })
-        .order('id', { ascending: false });
-      if (leaderId) {
-        query = query.eq('leader_id', parseInt(leaderId, 10));
-      }
-      return query.range(from, to);
-    });
-  } catch (err) {
-    error = err instanceof Error ? err.message : err;
-  }
+  // Six months of meetings is several thousand rows, past the 1000-row cap, so
+  // count in the database instead of downloading rows and counting them here.
+  const scoped = (select: string, opts?: { count: 'exact'; head: true }) => {
+    let q = supabase
+      .from('circle_meeting_occurrences')
+      .select(select, opts)
+      .gte('meeting_date', sinceDate);
+    if (leaderId) q = q.eq('leader_id', parseInt(leaderId, 10));
+    return q;
+  };
+  const countOpts = { count: 'exact', head: true } as const;
 
+  const [totalRes, metRes, didNotMeetRes, noRecordRes, latestRes] = await Promise.all([
+    scoped('id', countOpts),
+    scoped('id', countOpts).eq('status', 'met'),
+    scoped('id', countOpts).eq('status', 'did_not_meet'),
+    scoped('id', countOpts).eq('status', 'no_record'),
+    scoped('meeting_date, synced_at')
+      .order('meeting_date', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+  ]);
+
+  const error = [totalRes, metRes, didNotMeetRes, noRecordRes, latestRes].find((r) => r.error)?.error;
   if (error) {
     return NextResponse.json({ error: 'Failed to load stats', details: error }, { status: 500 });
   }
 
+  const latest = latestRes.data as { meeting_date: string | null; synced_at: string | null } | null;
   const summary = {
-    total: stats?.length || 0,
-    met: stats?.filter((s) => s.status === 'met').length || 0,
-    did_not_meet: stats?.filter((s) => s.status === 'did_not_meet').length || 0,
-    no_record: stats?.filter((s) => s.status === 'no_record').length || 0,
-    latestDate: stats?.[0]?.meeting_date || null,
-    lastSyncedAt: stats?.[0]?.synced_at || null,
+    total: totalRes.count || 0,
+    met: metRes.count || 0,
+    did_not_meet: didNotMeetRes.count || 0,
+    no_record: noRecordRes.count || 0,
+    latestDate: latest?.meeting_date || null,
+    lastSyncedAt: latest?.synced_at || null,
   };
 
   return NextResponse.json({ summary });

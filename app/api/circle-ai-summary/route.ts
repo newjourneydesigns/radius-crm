@@ -13,6 +13,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { DateTime } from 'luxon';
 import { createServiceSupabaseClient, getUserFromAuthHeader } from '../../../lib/server-supabase';
+import { fetchAllRowsIn } from '../../../lib/fetchAllRows';
 import {
   TIMEFRAME_KEYS,
   buildNotesCorpus,
@@ -65,20 +66,6 @@ function parseParams(leaderIdRaw: string | null, timeframeRaw: string | null):
     return { leaderId: null, timeframe: null, response: NextResponse.json({ error: `timeframe must be one of: ${TIMEFRAME_KEYS.join(', ')}` }, { status: 400 }) };
   }
   return { leaderId, timeframe: resolveTimeframe(timeframeRaw as TimeframeKey), response: null };
-}
-
-async function chunkedIn<T>(
-  query: (chunk: string[]) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>,
-  ids: string[],
-  chunkSize = 200
-): Promise<T[]> {
-  const out: T[] = [];
-  for (let i = 0; i < ids.length; i += chunkSize) {
-    const { data, error } = await query(ids.slice(i, i + chunkSize));
-    if (error) throw new Error(error.message);
-    out.push(...(data ?? []));
-  }
-  return out;
 }
 
 async function loadMetrics(
@@ -135,15 +122,20 @@ async function loadMetrics(
   const priorOccurrences = (priorRes.data ?? []) as Array<{ id: string; meeting_date: string }>;
   const appSummaries = (subRes.data ?? []) as AppSummaryRow[];
 
-  const attendeeSelect = (chunk: string[]) =>
+  // 200 meetings x ~10 attendees is past the 1000-row cap, so each chunk pages.
+  const attendeeSelect = (chunk: string[], from: number, to: number) =>
     supabase
       .from('circle_meeting_attendees')
       .select('occurrence_id, ccb_individual_id, name, attendance_type')
-      .in('occurrence_id', chunk);
+      .in('occurrence_id', chunk)
+      .order('occurrence_id')
+      .order('ccb_individual_id')
+      .order('name')
+      .range(from, to);
 
   const [attendees, priorAttendees] = await Promise.all([
-    chunkedIn<AttendeeRow>(attendeeSelect, occurrences.map((o) => o.id)),
-    chunkedIn<AttendeeRow>(attendeeSelect, priorOccurrences.map((o) => o.id)),
+    fetchAllRowsIn<AttendeeRow, string>(occurrences.map((o) => o.id), attendeeSelect),
+    fetchAllRowsIn<AttendeeRow, string>(priorOccurrences.map((o) => o.id), attendeeSelect),
   ]);
 
   const normalizeId = (row: AttendeeRow) => ({ ...row, ccb_individual_id: String(row.ccb_individual_id) });

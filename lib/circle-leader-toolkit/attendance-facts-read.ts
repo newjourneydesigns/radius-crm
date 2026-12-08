@@ -19,6 +19,7 @@
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { fetchAllRowsIn } from '../fetchAllRows';
 
 type Supabase = SupabaseClient<any, any, any>;
 
@@ -52,14 +53,21 @@ export async function loadLastAttendedFromFacts(
   const eventIds = await eventIdsForGroup(supabase, groupId);
   if (eventIds.length === 0) return null;
 
-  const { data, error } = await supabase
-    .from('ccb_attendance_facts')
-    .select('ccb_individual_id, occurrence_date, ccb_status')
-    .in('ccb_event_id', eventIds)
-    .order('occurrence_date', { ascending: false });
-
-  if (error) {
-    console.warn('[attendance-facts] fact read failed:', error.message);
+  // A circle's full attendance history passes the 1000-row cap after about a
+  // year, and newest-first truncation dropped whoever stopped coming longest ago.
+  let data: Array<{ ccb_individual_id: string; occurrence_date: string; ccb_status: string | null }>;
+  try {
+    data = await fetchAllRowsIn(eventIds, (chunk, from, to) =>
+      supabase
+        .from('ccb_attendance_facts')
+        .select('ccb_individual_id, occurrence_date, ccb_status')
+        .in('ccb_event_id', chunk)
+        .order('occurrence_date', { ascending: false })
+        .order('ccb_event_id')
+        .order('ccb_individual_id')
+        .range(from, to));
+  } catch (error) {
+    console.warn('[attendance-facts] fact read failed:', error instanceof Error ? error.message : error);
     return null;
   }
 

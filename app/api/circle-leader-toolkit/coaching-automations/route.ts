@@ -21,6 +21,7 @@ import { CoachingLeader, DueNudge, RosterRow, evaluateLeader } from '../../../..
 import { resolveTemplates, type TemplateOverrides } from '../../../../lib/circle-leader-toolkit/coaching/templates';
 import { isCoachingAutomationsEnabled } from '../../../../lib/circle-leader-toolkit/coaching/feature-flag';
 import { loadLeaderAttendanceBatch } from '../../../../lib/circle-leader-toolkit/roster-data';
+import { fetchAllRowsIn } from '../../../../lib/fetchAllRows';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -137,16 +138,26 @@ export async function POST(req: Request) {
   let attendanceByLeader = new Map<string, Record<string, string>>();
 
   if (leaderIds.length > 0) {
-    const [{ data: rosterRows }, { data: sendRows }, attendance] = await Promise.all([
-      supabase
-        .from('circle_roster_cache')
-        .select('circle_leader_id, ccb_group_id, ccb_individual_id, full_name, first_name, birthday, added_at')
-        .in('circle_leader_id', leaderIds)
-        .eq('is_active', true),
-      supabase
-        .from('coaching_automation_sends')
-        .select('leader_id, automation_kind, subject_key')
-        .in('leader_id', leaderIds),
+    // Every active member of every circle, and every nudge ever sent: both run
+    // to thousands of rows, so page them. A truncated read here dropped members
+    // from coaching and re-attempted nudges that were already sent.
+    const [rosterRows, sendRows, attendance] = await Promise.all([
+      fetchAllRowsIn(leaderIds, (chunk, from, to) =>
+        supabase
+          .from('circle_roster_cache')
+          .select('circle_leader_id, ccb_group_id, ccb_individual_id, full_name, first_name, birthday, added_at')
+          .in('circle_leader_id', chunk)
+          .eq('is_active', true)
+          .order('circle_leader_id')
+          .order('ccb_individual_id')
+          .range(from, to)),
+      fetchAllRowsIn(leaderIds, (chunk, from, to) =>
+        supabase
+          .from('coaching_automation_sends')
+          .select('leader_id, automation_kind, subject_key')
+          .in('leader_id', chunk)
+          .order('id')
+          .range(from, to)),
       loadLeaderAttendanceBatch(leaders.map((l) => ({ id: l.id, ccb_group_id: l.ccb_group_id }))),
     ]);
     attendanceByLeader = attendance;

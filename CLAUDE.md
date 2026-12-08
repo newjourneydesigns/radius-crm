@@ -115,7 +115,7 @@ Internal Valley Creek app for tracking Circle Leader interactions and developmen
 - Implicit OAuth (tokens in URL hash) — required for cross-tab compatibility
 - `AuthContext` provides user state client-side
 - RLS policies enforce data access server-side — don't skip them
-- Role: `"ACPD"` (or `"admin"`) = admin, anything else = read-only viewer. Enforced twice: RLS restrictive write policies (`public.is_radius_admin()`, migration `20261208120000_viewers_read_only.sql`) and, for service-role routes that write shared data, `requireRadiusAdmin()` from `lib/auth-middleware.ts`. New shared-data tables need the same restrictive policies; personal tables (boards, notebook, today, todos) stay user-writable
+- Role: `"ACPD"` (or `"admin"`) = admin, anything else = read-only viewer. Enforced twice: RLS restrictive write policies (`public.is_radius_admin()`, migration `20261208130000_viewers_read_only.sql`) and, for service-role routes that write shared data, `requireRadiusAdmin()` from `lib/auth-middleware.ts`. New shared-data tables need the same restrictive policies; personal tables (boards, notebook, today, todos) stay user-writable
 
 ---
 

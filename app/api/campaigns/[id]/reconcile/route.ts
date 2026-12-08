@@ -161,6 +161,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
       .select('ccb_individual_id, first_name, last_name, email, phone, mobile_phone, source_group_name, attributes')
       .eq('campaign_id', params.id)
       .eq('manually_added', true)
+      .order('id')
       .range(from, to),
   );
 
@@ -222,6 +223,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
       .eq('campaign_id', params.id)
       .eq('in_group', true)
       .eq('manually_added', false)
+      .order('id')
       .range(from, to),
   );
   const leftGroupCcbIds = new Set<string>();
@@ -281,6 +283,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
       .select('ccb_individual_id, first_name, last_name')
       .eq('campaign_id', params.id)
       .eq('attended', true)
+      .order('id')
       .range(from, to),
   );
 
@@ -313,6 +316,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
       .select('ccb_individual_id, first_name, last_name, contacted_at, contacted_by, contact_note')
       .eq('campaign_id', params.id)
       .not('contacted_at', 'is', null)
+      .order('id')
       .range(from, to),
   );
 
@@ -347,6 +351,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
       .select('ccb_individual_id, first_name, last_name, birthdate')
       .eq('campaign_id', params.id)
       .not('birthdate', 'is', null)
+      .order('id')
       .range(from, to),
   );
   const birthdateByCcbId = new Map<string, string>();
@@ -370,6 +375,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
       .select('ccb_individual_id, first_name, last_name, match_resolution')
       .eq('campaign_id', params.id)
       .not('match_resolution', 'is', null)
+      .order('id')
       .range(from, to),
   );
   const resolutionByCcbId = new Map<string, string>();
@@ -392,6 +398,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
       .select('ccb_individual_id, first_name, last_name')
       .eq('campaign_id', params.id)
       .eq('reconcile_status', 'excluded')
+      .order('id')
       .range(from, to),
   );
   const excludedCcbIds = new Set<string>();
@@ -548,6 +555,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
       .from('follow_up_campaign_people')
       .select('reconcile_status, contacted_at, attended')
       .eq('campaign_id', params.id)
+      .order('id')
       .range(from, to),
   );
 

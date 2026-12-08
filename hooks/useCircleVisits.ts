@@ -1,5 +1,6 @@
 import { useState, useCallback } from 'react';
 import { supabase, CircleVisit } from '../lib/supabase';
+import { fetchAllRows } from '../lib/fetchAllRows';
 
 export const useCircleVisits = () => {
   const [isLoading, setIsLoading] = useState(false);
@@ -75,14 +76,12 @@ export const useCircleVisits = () => {
         }
       }
 
-      const { data, error } = await query;
+      // Unfiltered, every visit ever scheduled can pass the 1000-row cap.
+      // `.range()` replaces the previous page's bounds, so the builder is reused.
+      const ordered = query.order('id', { ascending: true });
+      const data = await fetchAllRows((from, to) => ordered.range(from, to));
 
-      if (error) {
-        console.error('Error loading visits:', error);
-        throw error;
-      }
-
-      return data as CircleVisit[] || [];
+      return data as CircleVisit[];
     } catch (err: any) {
       console.error('Error in loadVisits:', err);
       setError('Failed to load visits. Please try again.');

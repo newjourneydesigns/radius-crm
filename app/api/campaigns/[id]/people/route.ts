@@ -29,7 +29,8 @@ export async function GET(req: NextRequest, props: { params: Promise<{ id: strin
         .select('*')
         .eq('campaign_id', params.id)
         .order('last_name', { ascending: true })
-        .order('first_name', { ascending: true });
+        .order('first_name', { ascending: true })
+        .order('id');
 
       if (status === 'contacted') {
         // Contacted = anyone we've sent a follow-up to, regardless of form status

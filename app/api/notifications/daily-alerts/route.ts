@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { DateTime } from 'luxon';
 import { createServiceSupabaseClient } from '../../../../lib/server-supabase';
+import { fetchAllRowsIn } from '../../../../lib/fetchAllRows';
 
 export const dynamic = 'force-dynamic';
 
@@ -98,11 +99,16 @@ export async function POST(req: NextRequest) {
 
   // Skip any we already created on a previous run today (dedup by entity_id).
   const entityIds = candidates.map((c) => c.entityId);
-  const { data: existing } = await supabase
-    .from('notifications')
-    .select('entity_id')
-    .in('entity_id', entityIds);
-  const seen = new Set((existing || []).map((e: { entity_id: string }) => e.entity_id));
+  // One row per user per entity, so this can pass the 1000-row cap; a short
+  // read here would create duplicate notifications.
+  const existing = await fetchAllRowsIn(entityIds, (chunk, from, to) =>
+    supabase
+      .from('notifications')
+      .select('entity_id')
+      .in('entity_id', chunk)
+      .order('id')
+      .range(from, to));
+  const seen = new Set(existing.map((e: { entity_id: string }) => e.entity_id));
 
   let created = 0;
   for (const c of candidates) {

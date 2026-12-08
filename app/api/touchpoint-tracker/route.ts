@@ -11,6 +11,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceSupabaseClient, getUserFromAuthHeader } from '../../../lib/server-supabase';
 import { normalizeTouchpointConfig, resolveCurrentPeriod } from '../../../lib/touchpoints';
+import { fetchAllRows } from '../../../lib/fetchAllRows';
 
 export const dynamic = 'force-dynamic';
 
@@ -45,17 +46,30 @@ export async function GET(req: NextRequest) {
     if (t.active) activeTypeNames.push(t.name as string);
   }
 
+  // A semester of touchpoints across every circle passes the 1000-row cap,
+  // which undercounted leaders whose interactions fell past the first page.
+  const pageAll = <T,>(page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>) =>
+    fetchAllRows<T>(page).then(
+      (data) => ({ data, error: null as { message: string } | null }),
+      (err: Error) => ({ data: null as T[] | null, error: { message: err.message } })
+    );
   const [tpRes, connRes] = await Promise.all([
-    supabase
-      .from('touchpoints')
-      .select('circle_leader_id, occurred_at')
-      .gte('occurred_at', period.startISO)
-      .lte('occurred_at', period.endISO),
-    supabase
-      .from('connections')
-      .select('circle_leader_id, date_of_connection, connection_type_id')
-      .gte('date_of_connection', period.startDate)
-      .lte('date_of_connection', period.endDate),
+    pageAll<{ circle_leader_id: number; occurred_at: string }>((from, to) =>
+      supabase
+        .from('touchpoints')
+        .select('circle_leader_id, occurred_at')
+        .gte('occurred_at', period.startISO)
+        .lte('occurred_at', period.endISO)
+        .order('id')
+        .range(from, to)),
+    pageAll<{ circle_leader_id: number; date_of_connection: string; connection_type_id: number | null }>((from, to) =>
+      supabase
+        .from('connections')
+        .select('circle_leader_id, date_of_connection, connection_type_id')
+        .gte('date_of_connection', period.startDate)
+        .lte('date_of_connection', period.endDate)
+        .order('id')
+        .range(from, to)),
   ]);
   if (tpRes.error) return NextResponse.json({ error: tpRes.error.message }, { status: 500 });
   // connections is best-effort (table may be absent in some envs) — don't fail.
