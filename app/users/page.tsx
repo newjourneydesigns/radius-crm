@@ -644,7 +644,7 @@ export default function UsersPage() {
       {/* Set Password Modal */}
       {passwordUser && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-          <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl w-full max-w-sm p-6 space-y-5">
+          <div className="modal-glass rounded-2xl w-full max-w-sm p-6 space-y-5">
             <div>
               <h3 className="text-lg font-semibold text-gray-900 dark:text-white">Set Password</h3>
               <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">{passwordUser.email}</p>

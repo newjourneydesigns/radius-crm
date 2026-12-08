@@ -36,7 +36,7 @@ export default function FollowUpDateModal({
       onClick={() => setShowFollowUpDateModal(false)}
     >
       <div 
-        className="w-full max-w-sm bg-white dark:bg-gray-800 rounded-xl shadow-2xl border border-gray-200/20 dark:border-gray-700/50"
+        className="w-full max-w-sm modal-glass rounded-xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="p-5">

@@ -3,6 +3,17 @@
     "date": "2026-12-08",
     "date_display": "December 8, 2026",
     "date_iso": "2026-12-08",
+    "id": "solid-dialog-panels",
+    "type": "fix",
+    "category": "Design",
+    "page": "/admin/ccb-event-occurrence-delete",
+    "description": "The Final Review Before Delete dialog on CCB Event Management, plus the Export, Log Connection, Follow-Up Date, and Set Password dialogs, now sit on a solid panel over a dimmed, blurred background. Before, the page behind showed through and the text overlapped, which made the list of events you were about to delete hard to read.",
+    "version": "2.63.1"
+  },
+  {
+    "date": "2026-12-08",
+    "date_display": "December 8, 2026",
+    "date_iso": "2026-12-08",
     "id": "viewers-read-only",
     "type": "improvement",
     "category": "Security",
