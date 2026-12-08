@@ -1,10 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { supabase } from '../../../lib/supabase';
+import { getRequestUserClient } from '../../../lib/server-supabase';
 
 // GET /api/scorecard-questions — fetch all active questions grouped by category
 // GET /api/scorecard-questions?category=reach — fetch questions for one category
 // GET /api/scorecard-questions?include_inactive=true — include deactivated questions
 export async function GET(request: NextRequest) {
+  const auth = await getRequestUserClient(request);
+  if (auth.response) return auth.response;
+  const { supabase } = auth;
+
   try {
     const { searchParams } = new URL(request.url);
     const category = searchParams.get('category');
@@ -41,6 +45,10 @@ export async function GET(request: NextRequest) {
 // POST /api/scorecard-questions — create a new question
 // Body: { category, question_key, label, sort_order? }
 export async function POST(request: NextRequest) {
+  const auth = await getRequestUserClient(request);
+  if (auth.response) return auth.response;
+  const { supabase } = auth;
+
   try {
     const body = await request.json();
     const { category, question_key, label, sort_order } = body;
@@ -104,6 +112,10 @@ export async function POST(request: NextRequest) {
 // PATCH /api/scorecard-questions — update a question
 // Body: { id, label?, sort_order?, is_active? }
 export async function PATCH(request: NextRequest) {
+  const auth = await getRequestUserClient(request);
+  if (auth.response) return auth.response;
+  const { supabase } = auth;
+
   try {
     const body = await request.json();
     const { id, label, sort_order, is_active } = body;
@@ -138,6 +150,10 @@ export async function PATCH(request: NextRequest) {
 
 // DELETE /api/scorecard-questions?id=123 — delete a question
 export async function DELETE(request: NextRequest) {
+  const auth = await getRequestUserClient(request);
+  if (auth.response) return auth.response;
+  const { supabase } = auth;
+
   try {
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');

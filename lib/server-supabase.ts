@@ -1,4 +1,4 @@
-import { createClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import WebSocket from 'ws';
 
 type SupabaseWebSocketTransport = typeof globalThis.WebSocket;
@@ -60,4 +60,35 @@ export async function getUserFromAuthHeader(request: Request) {
 
   if (error || !data.user) return null;
   return data.user;
+}
+
+/**
+ * Resolves the caller from the request's Bearer token and returns a Supabase
+ * client that acts as that user, so RLS policies apply to the signed-in user
+ * rather than the anonymous role. Returns a ready 401 response when there is
+ * no valid session.
+ */
+export async function getRequestUserClient(
+  request: Request
+): Promise<
+  | { user: NonNullable<Awaited<ReturnType<typeof getUserFromAuthHeader>>>; supabase: SupabaseClient; response?: undefined }
+  | { response: Response; user?: undefined; supabase?: undefined }
+> {
+  const user = await getUserFromAuthHeader(request);
+  if (!user) {
+    return { response: Response.json({ error: 'Not signed in' }, { status: 401 }) };
+  }
+
+  const token = request.headers.get('authorization')!.replace(/^Bearer\s+/i, '');
+  const supabase = createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    {
+      auth: { autoRefreshToken: false, persistSession: false },
+      global: { headers: { Authorization: `Bearer ${token}` } },
+      realtime: { transport: websocketTransport },
+    }
+  );
+
+  return { user, supabase };
 }
