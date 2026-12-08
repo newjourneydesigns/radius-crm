@@ -1,14 +1,12 @@
 
 'use client';
 
-import { ensureDefaultFrequencies, formatFrequencyLabel } from '../../../lib/frequencyUtils';
-import { formatDateOnlyForDisplay } from '../../../lib/dateUtils';
+import { ensureDefaultFrequencies } from '../../../lib/frequencyUtils';
 import { isTeamsToolkitEnabled } from '../../../lib/teams-toolkit/feature-flag';
 
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useParams } from 'next/navigation';
-import Link from 'next/link';
-import { Cake, Lightbulb } from 'lucide-react';
+import { Lightbulb } from 'lucide-react';
 import { supabase, type CircleLeader } from '../../../lib/supabase';
 import { apiFetch } from '../../../lib/apiClient';
 import { useAuth } from '../../../contexts/AuthContext';
@@ -19,8 +17,6 @@ import ConnectPersonModal from '../../../components/modals/ConnectPersonModal';
 import InviteToCircleModal from '../../../components/modals/InviteToCircleModal';
 import { sendConnectReferral } from '../../../lib/connectPersonReferral';
 import EventSummaryReminderModal from '../../../components/modals/EventSummaryReminderModal';
-import CCBPersonLookup from '../../../components/ui/CCBPersonLookup';
-import type { CCBPerson } from '../../../components/ui/CCBPersonLookup';
 import EventExplorerModal from '../../../components/modals/EventExplorerModal';
 import ProtectedRoute from '../../../components/ProtectedRoute';
 import AddToBoardModal from '../../../components/modals/AddToBoardModal';
@@ -29,189 +25,38 @@ import AttendanceTrends from '../../../components/circle/AttendanceTrends';
 import CircleAiSummary from '../../../components/circle/CircleAiSummary';
 import CircleLeaderProfileSkeleton from '../../../components/circle/CircleLeaderProfileSkeleton';
 import { useLeadershipSnapshots } from '../../../hooks/useLeadershipSnapshots';
-import { formatRating } from '../../../lib/leadershipSnapshot';
-import type { LeadershipSnapshot } from '../../../lib/supabase';
 import { useRealtimeSubscription, RealtimeSubscriptionConfig } from '../../../hooks/useRealtimeSubscription';
 import { calculateSuggestedScore, getFinalScore } from '../../../lib/evaluationQuestions';
 import { extractCcbGroupId, extractCcbIndividualId } from '../../../lib/ccbGroupId';
-import { CIRCLE_LOCATION_OPTIONS } from '../../../lib/leaderFieldValues';
-
-const CCB_BASE_URL = 'https://valleycreekchurch.ccbchurch.com';
-import { buildTimeOptions15Min } from '../../../lib/timeUtils';
 import ResyncPreviewModal from '../../../components/circle/ResyncPreviewModal';
-
-// Helper function to format time to AM/PM
-const formatTimeToAMPM = (time: string | undefined | null): string => {
-  if (!time) return 'Not scheduled';
-  
-  // If already in AM/PM format, return as is
-  if (time.includes('AM') || time.includes('PM')) {
-    return time;
-  }
-  
-  // Convert 24-hour format to 12-hour format
-  const [hours, minutes] = time.split(':');
-  const hour24 = parseInt(hours);
-  
-  if (hour24 === 0) {
-    return `12:${minutes} AM`;
-  } else if (hour24 < 12) {
-    return `${hour24}:${minutes} AM`;
-  } else if (hour24 === 12) {
-    return `12:${minutes} PM`;
-  } else {
-    return `${hour24 - 12}:${minutes} PM`;
-  }
-};
-
-// Helper function to convert AM/PM time to 24-hour format for HTML time input
-const convertAMPMTo24Hour = (time: string | undefined | null): string => {
-  if (!time) return '';
-  
-  // If already in 24-hour format, return as is
-  if (!time.includes('AM') && !time.includes('PM')) {
-    return time;
-  }
-  
-  const [timePart, period] = time.split(' ');
-  const [hours, minutes] = timePart.split(':');
-  let hour24 = parseInt(hours);
-  
-  if (period === 'AM' && hour24 === 12) {
-    hour24 = 0;
-  } else if (period === 'PM' && hour24 !== 12) {
-    hour24 += 12;
-  }
-  
-  return `${hour24.toString().padStart(2, '0')}:${minutes}`;
-};
-
-const TIME_OPTIONS_15_MIN = buildTimeOptions15Min('08:00');
-
-// Helper function to get follow-up date status
-const getFollowUpStatus = (dateString: string | undefined | null): { 
-  isOverdue: boolean; 
-  isApproaching: boolean; 
-  daysUntil: number;
-} => {
-  if (!dateString) return { isOverdue: false, isApproaching: false, daysUntil: 0 };
-  
-  try {
-    // Parse the date as local date to avoid timezone issues
-    const [year, month, day] = dateString.split('-').map(Number);
-    const followUpDate = new Date(year, month - 1, day); // month is 0-indexed
-    const today = new Date();
-    
-    // Reset time to compare just dates
-    followUpDate.setHours(0, 0, 0, 0);
-    today.setHours(0, 0, 0, 0);
-    
-    const diffTime = followUpDate.getTime() - today.getTime();
-    const daysUntil = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-    
-    return {
-      isOverdue: daysUntil < 0,
-      isApproaching: daysUntil >= 0 && daysUntil <= 3, // Approaching if within 3 days
-      daysUntil
-    };
-  } catch (error) {
-    return { isOverdue: false, isApproaching: false, daysUntil: 0 };
-  }
-};
-
-const getLocalISODate = (date = new Date()): string => {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-};
-
-// Helper function to format date for display (avoiding timezone issues)
-const formatDateForDisplay = (dateString: string | undefined | null): string => {
-  if (!dateString) return 'Not set';
-  
-  try {
-    // Parse the date as local date to avoid timezone issues
-    const [year, month, day] = dateString.split('-').map(Number);
-    const date = new Date(year, month - 1, day); // month is 0-indexed
-    
-    return date.toLocaleDateString('en-US', {
-      year: 'numeric',
-      month: 'long', 
-      day: 'numeric'
-    });
-  } catch (error) {
-    return dateString; // Fallback to raw string
-  }
-};
-
-// Helper function to convert AM/PM time to 24-hour format for input
-const convertToMilitaryTime = (time: string | undefined | null): string => {
-  if (!time) return '';
-  
-  // If already in 24-hour format, return as is
-  if (!time.includes('AM') && !time.includes('PM')) {
-    return time;
-  }
-  
-  const [timePart, period] = time.split(' ');
-  const [hours, minutes] = timePart.split(':');
-  let hour24 = parseInt(hours);
-  
-  if (period === 'AM' && hour24 === 12) {
-    hour24 = 0;
-  } else if (period === 'PM' && hour24 !== 12) {
-    hour24 += 12;
-  }
-  
-  return `${hour24.toString().padStart(2, '0')}:${minutes}`;
-};
-
-// Helper function to format date and time for display
-const formatDateTime = (dateString: string): string => {
-  const date = new Date(dateString);
-  return date.toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit'
-  });
-};
-
-
-const uniqueByValue = <T extends { value: string }>(items: T[]): T[] => {
-  const map = new Map<string, T>();
-  for (const item of items || []) {
-    const key = (item?.value || '').trim();
-    if (!key) continue;
-    if (!map.has(key)) map.set(key, item);
-  }
-  return Array.from(map.values());
-};
-
-const normalizeCircleTypeValue = (value: string | undefined | null): string => {
-  const raw = (value || '').trim();
-  if (!raw) return '';
-  const m = raw.match(/^Young\s*Adult\s*\|\s*(.+)$/i);
-  if (m && m[1]) return `YA | ${m[1].trim()}`;
-  return raw;
-};
-
-type CircleSummaryAccessStatus = {
-  enabled: boolean;
-  blockedByStatus: boolean;
-  migrationRequired?: boolean;
-  activeSessions: number;
-  lastSeenAt: string | null;
-};
-
-const errorMessage = (error: unknown, fallback: string): string =>
-  error instanceof Error ? error.message : fallback;
-
-/** Rating scale max a snapshot was scored on (frozen, or inferred). */
-const snapMax = (snap: LeadershipSnapshot): number =>
-  snap.template?.scale?.length || (snap.template_version === 1 ? 4 : 5);
+import ProfileHeader, { ProfileEditFooter } from '../../../components/circle/ProfileHeader';
+import {
+  CircleLeaderToolkitCard,
+  CircleToolkitOnboardingTrigger,
+  LeaderAccessControl,
+  TeamsToolkitAdminCard,
+} from '../../../components/circle/LeaderToolkitCards';
+import QuickActionsCard from '../../../components/circle/QuickActionsCard';
+import CircleInfoSection from '../../../components/circle/CircleInfoSection';
+import PrimaryLeaderSection from '../../../components/circle/PrimaryLeaderSection';
+import AdditionalLeaderSection from '../../../components/circle/AdditionalLeaderSection';
+import {
+  HealthSnapshotMobileCard,
+  HealthSnapshotSidebarCard,
+  ScorecardMobileCard,
+  ScorecardSidebarCard,
+} from '../../../components/circle/ProfileSnapshotCards';
+import PhoneActionModal from '../../../components/circle/PhoneActionModal';
+import FollowUpDateModal from '../../../components/circle/FollowUpDateModal';
+import type { CircleSummaryAccessStatus } from '../../../lib/circleProfileHelpers';
+import {
+  CCB_BASE_URL,
+  errorMessage,
+  formatDateTime,
+  getLocalISODate,
+  normalizeCircleTypeValue,
+  uniqueByValue,
+} from '../../../lib/circleProfileHelpers';
 
 export default function CircleLeaderProfilePage() {
   const params = useParams();
@@ -1897,30 +1742,6 @@ export default function CircleLeaderProfilePage() {
     });
   };
 
-  const formatTimeToAMPM = (timeString: string) => {
-    if (!timeString) return 'Not scheduled';
-    
-    try {
-      // Parse the time string (expecting HH:MM format)
-      const [hours, minutes] = timeString.split(':').map(Number);
-      
-      // Create a date object for today with the given time
-      const date = new Date();
-      date.setHours(hours, minutes, 0, 0);
-      
-      // Format to 12-hour time with AM/PM in Central Time
-      return date.toLocaleTimeString('en-US', {
-        hour: 'numeric',
-        minute: '2-digit',
-        hour12: true,
-        timeZone: 'America/Chicago' // Central Time
-      });
-    } catch (error) {
-      console.error('Error formatting time:', error);
-      return timeString; // Fallback to original time string
-    }
-  };
-
   if (isLoading) {
     return (
       <ProtectedRoute>
@@ -1968,133 +1789,68 @@ export default function CircleLeaderProfilePage() {
     : null;
 
   const renderCircleSummaryAccessControl = () => (
-    <div className="mt-3 rounded-lg border border-zinc-700 bg-zinc-900/30 px-3 py-2.5">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span
-              className={`w-2 h-2 rounded-full shrink-0 ${
-                circleSummaryEnabled ? 'bg-emerald-400' : 'bg-rose-400'
-              }`}
-            />
-            <span className="text-xs font-semibold text-slate-200">Leader Access</span>
-          </div>
-          <p className="mt-1 text-[11px] leading-snug text-slate-400">
-            {isLoadingCircleSummaryAccess
-              ? 'Loading session status...'
-              : circleSummaryEnabled
-                ? `${circleSummaryActiveSessions} active session${circleSummaryActiveSessions === 1 ? '' : 's'}${circleSummaryLastSeen ? `, last seen ${circleSummaryLastSeen}` : ''}`
-                : circleSummaryMigrationRequired
-                  ? 'Migration needed before this can be managed.'
-                  : circleSummaryBlockedByStatus
-                    ? 'Archived leaders cannot use Circle Summary.'
-                    : 'Disabled. Leader cannot sign in.'}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={handleToggleCircleSummaryAccess}
-          disabled={isUpdatingCircleSummaryAccess || isLoadingCircleSummaryAccess || circleSummaryBlockedByStatus || circleSummaryMigrationRequired}
-          className={`shrink-0 min-w-[72px] text-xs px-2.5 py-1.5 rounded-md border transition-colors disabled:opacity-50 ${
-            circleSummaryEnabled
-              ? 'text-emerald-300 hover:text-emerald-200 bg-emerald-900/30 hover:bg-emerald-900/45 border-emerald-800/40'
-              : 'text-slate-300 hover:text-white bg-zinc-700/30 hover:bg-zinc-700/60 border-zinc-700'
-          }`}
-        >
-          {isUpdatingCircleSummaryAccess ? 'Saving...' : circleSummaryMigrationRequired ? 'Migration' : circleSummaryEnabled ? 'Enabled' : 'Disabled'}
-        </button>
-      </div>
-    </div>
+    <LeaderAccessControl
+      circleSummaryEnabled={circleSummaryEnabled}
+      circleSummaryMigrationRequired={circleSummaryMigrationRequired}
+      circleSummaryBlockedByStatus={circleSummaryBlockedByStatus}
+      circleSummaryActiveSessions={circleSummaryActiveSessions}
+      circleSummaryLastSeen={circleSummaryLastSeen}
+      isLoadingCircleSummaryAccess={isLoadingCircleSummaryAccess}
+      isUpdatingCircleSummaryAccess={isUpdatingCircleSummaryAccess}
+      handleToggleCircleSummaryAccess={handleToggleCircleSummaryAccess}
+    />
   );
 
   const renderCircleToolkitOnboardingTrigger = () => (
-    <div className="mt-3 flex items-center justify-between gap-2 rounded-lg border border-zinc-700 bg-zinc-900/20 px-3 py-2">
-      <div className="min-w-0">
-        <div className="text-xs font-medium text-slate-300">Onboarding</div>
-        <div className="mt-0.5 text-[11px] leading-snug text-slate-500">
-          Show setup again on their next Toolkit launch.
-        </div>
-      </div>
-      <button
-        type="button"
-        onClick={handleRestartCircleToolkitOnboarding}
-        disabled={
-          isRestartingCircleToolkitOnboarding ||
-          !circleSummaryEnabled ||
-          circleSummaryMigrationRequired
-        }
-        className="shrink-0 text-[11px] px-2.5 py-1.5 rounded-md border border-zinc-700 bg-zinc-800/70 text-slate-300 hover:bg-zinc-700 hover:text-white transition-colors disabled:opacity-50"
-        title="Restart this leader's Circles Toolkit onboarding"
-      >
-        {isRestartingCircleToolkitOnboarding ? 'Resetting...' : 'Restart'}
-      </button>
-    </div>
+    <CircleToolkitOnboardingTrigger
+      circleSummaryEnabled={circleSummaryEnabled}
+      circleSummaryMigrationRequired={circleSummaryMigrationRequired}
+      isRestartingCircleToolkitOnboarding={isRestartingCircleToolkitOnboarding}
+      handleRestartCircleToolkitOnboarding={handleRestartCircleToolkitOnboarding}
+    />
   );
 
-  // Teams Toolkit admin card — shown for host-team leaders in place of the
-  // Circle Leader Toolkit card. Reuses the same Leader Access control (both
-  // toolkits gate on circle_summary_access_enabled).
   const renderTeamsToolkitAdminCard = (desktop = false) => (
-    <div
-      className={`${desktop ? 'hidden lg:block ' : ''}bg-brand-dark border border-zinc-700 rounded-xl shadow-card-glass overflow-hidden`}
-    >
-      <div className="px-4 py-3 border-b border-zinc-700 flex items-center justify-between">
-        <span className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Teams Toolkit</span>
-      </div>
-      <div className="p-4">
-        <div className="space-y-2">
-          <button
-            type="button"
-            onClick={handleSendTeamsToolkitLink}
-            disabled={isSendingMagicLink || !circleSummaryEnabled}
-            className="w-full h-9 flex items-center justify-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm font-medium hover:bg-emerald-500/20 hover:text-emerald-200 transition-colors disabled:opacity-50"
-            title="Open your texting app with a pre-filled Teams Toolkit sign-in link"
-          >
-            <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 20 20" fill="currentColor">
-              <path d="M2.003 5.884L10 9.882l7.997-3.998A2 2 0 0016 4H4a2 2 0 00-1.997 1.884z" />
-              <path d="M18 8.118l-8 4-8-4V14a2 2 0 002 2h12a2 2 0 002-2V8.118z" />
-            </svg>
-            {isSendingMagicLink ? 'Generating link…' : 'Text Teams Toolkit link'}
-          </button>
-
-          {leader?.ccb_category_id && (
-            <button
-              type="button"
-              onClick={handleOpenTeamsToolkit}
-              disabled={isOpeningCircleSummary || !circleSummaryEnabled}
-              className="w-full h-9 flex items-center justify-center gap-2 rounded-lg border border-zinc-600 bg-zinc-700 text-slate-100 text-sm font-medium shadow-sm hover:bg-zinc-600 hover:border-zinc-500 transition-colors disabled:opacity-50"
-              title="Open the leader's Teams Toolkit in a new tab (auto sign-in)"
-            >
-              {isOpeningCircleSummary ? 'Opening…' : 'Open Teams Toolkit'}
-            </button>
-          )}
-
-          {renderCircleSummaryAccessControl()}
-
-          <div className="mt-3 flex items-center justify-between gap-2 rounded-lg border border-zinc-700 bg-zinc-900/30 px-3 py-2">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <svg className={`w-4 h-4 shrink-0 ${leader?.email_reminders_enabled ? 'text-emerald-400' : 'text-slate-400'}`} fill="currentColor" viewBox="0 0 20 20">
-                <path d="M2.003 5.884L10 9.882l7.997-3.998A2 2 0 0016 4H4a2 2 0 00-1.997 1.884z" />
-                <path d="M18 8.118l-8 4-8-4V14a2 2 0 002 2h12a2 2 0 002-2V8.118z" />
-              </svg>
-              <span className="text-xs font-medium text-slate-300 whitespace-nowrap">Email Reminders</span>
-            </div>
-            <button
-              type="button"
-              onClick={handleToggleEmailReminders}
-              className={`shrink-0 min-w-[72px] text-xs px-2.5 py-1.5 rounded-md border transition-colors ${
-                leader?.email_reminders_enabled
-                  ? 'text-emerald-300 hover:text-emerald-200 bg-emerald-900/30 hover:bg-emerald-900/45 border-emerald-800/40'
-                  : 'text-slate-300 hover:text-white bg-zinc-700/30 hover:bg-zinc-700/60 border-zinc-700'
-              }`}
-            >
-              {leader?.email_reminders_enabled ? 'Enabled' : 'Disabled'}
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
+    <TeamsToolkitAdminCard
+      desktop={desktop}
+      leader={leader}
+      circleSummaryEnabled={circleSummaryEnabled}
+      isSendingMagicLink={isSendingMagicLink}
+      isOpeningCircleSummary={isOpeningCircleSummary}
+      handleSendTeamsToolkitLink={handleSendTeamsToolkitLink}
+      handleOpenTeamsToolkit={handleOpenTeamsToolkit}
+      handleToggleEmailReminders={handleToggleEmailReminders}
+      accessControl={renderCircleSummaryAccessControl()}
+    />
   );
+
+  const circleToolkitProps = {
+    leader,
+    circleSummaryEnabled,
+    isSendingMagicLink,
+    isOpeningCircleSummary,
+    handleSendMagicLink,
+    handleOpenCircleSummaryPage,
+    handleToggleEmailReminders,
+    accessControl: renderCircleSummaryAccessControl(),
+    onboardingTrigger: renderCircleToolkitOnboardingTrigger(),
+  };
+
+  const quickActionsProps = {
+    leader,
+    leaderId,
+    isHostTeam,
+    isUpdatingFollowUp,
+    rosterCount,
+    handleFollowUpClick,
+    setFollowUpDateValue,
+    setFollowUpTimeValue,
+    setFollowUpNoteValue,
+    setShowFollowUpDateModal,
+    setShowLogConnectionModal,
+    setShowConnectPersonModal,
+    setShowInvitePersonModal,
+  };
 
   return (
     <ProtectedRoute>
@@ -2102,212 +1858,32 @@ export default function CircleLeaderProfilePage() {
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
 
         {/* Header */}
-        <div className="mb-6">
-          {/* Nav row: back on left, actions on right */}
-          <div className="flex items-center justify-between mb-3">
-            <button
-              onClick={() => window.history.back()}
-              className="flex items-center gap-1.5 text-slate-400 hover:text-white transition-colors text-sm"
-            >
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 19l-7-7 7-7" />
-              </svg>
-              <span>Back</span>
-            </button>
-            {isEditing ? (
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={handleSaveLeader}
-                  disabled={isSavingLeader || !editedLeader.name?.trim()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-medium transition-all duration-150 focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed"
-                  style={{ background: 'rgba(34,197,94,0.18)', border: '1px solid rgba(34,197,94,0.30)', color: 'rgba(134,239,172,1)' }}
-                >
-                  {isSavingLeader ? (
-                    <div className="w-3.5 h-3.5 border-2 border-green-300/30 border-t-green-300 rounded-full animate-spin" />
-                  ) : (
-                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" />
-                    </svg>
-                  )}
-                  {isSavingLeader ? 'Saving…' : 'Save'}
-                </button>
-                <button
-                  onClick={handleCancelLeaderEdit}
-                  disabled={isSavingLeader}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-medium transition-all duration-150 focus:outline-none disabled:opacity-50"
-                  style={{ background: 'rgba(255,255,255,0.10)', border: '1px solid rgba(255,255,255,0.12)', color: 'rgba(255,255,255,0.7)' }}
-                >
-                  <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
-                  </svg>
-                  Cancel
-                </button>
-                {!isHostTeam && (
-                  <button
-                    onClick={handleResyncCcb}
-                    disabled={isSavingLeader || isResyncing || !(editedLeader.ccb_group_id ?? leader.ccb_group_id)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-medium transition-all duration-150 focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed"
-                    style={{ background: 'rgba(59,130,246,0.18)', border: '1px solid rgba(59,130,246,0.30)', color: 'rgba(147,197,253,1)' }}
-                    title="Pull the latest circle + leader data from CCB"
-                  >
-                    {isResyncing ? (
-                      <div className="w-3.5 h-3.5 border-2 border-blue-300/30 border-t-blue-300 rounded-full animate-spin" />
-                    ) : (
-                      <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                      </svg>
-                    )}
-                    {isResyncing ? 'Syncing…' : 'Re-sync from CCB'}
-                  </button>
-                )}
-                <button
-                  onClick={() => setShowDeleteConfirm(true)}
-                  disabled={isSavingLeader}
-                  className="inline-flex items-center px-2.5 py-1.5 rounded-lg text-[13px] font-medium transition-all duration-150 focus:outline-none disabled:opacity-50"
-                  style={{ background: 'rgba(239,68,68,0.18)', border: '1px solid rgba(239,68,68,0.30)', color: 'rgba(252,165,165,1)' }}
-                  title="Delete circle leader"
-                >
-                  <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                  </svg>
-                </button>
-              </div>
-            ) : (
-              <button
-                onClick={handleEditLeader}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-medium transition-all duration-150 focus:outline-none"
-                style={{ background: 'rgba(255,255,255,0.10)', border: '1px solid rgba(255,255,255,0.12)', color: 'rgba(255,255,255,0.7)' }}
-              >
-                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-                </svg>
-                Edit
-              </button>
-            )}
-          </div>
-
-          {/* Name + status, with last-connection summary across to the right */}
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-            <div className="min-w-0">
-              <h1 className="text-xl sm:text-2xl font-bold text-brand-light leading-snug mt-1">
-                {leader.name}
-              </h1>
-              {(isHostTeam ? leader.team_name : leader.circle_name) && (
-                <div className="mt-0.5">
-                  <span className="text-sm text-slate-400">
-                    {isHostTeam
-                      ? leader.team_name
-                      : `${leader.circle_name}${leader.additional_leader_name ? ` · ${leader.additional_leader_name}` : ''}`}
-                  </span>
-                </div>
-              )}
-              {/* Context line: circle type / meeting schedule (circle only) or team type badge (host team) */}
-              {isHostTeam ? (
-                <div className="mt-1.5">
-                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-violet-500/20 text-violet-300 border border-violet-500/30">
-                    Team
-                  </span>
-                </div>
-              ) : (leader.circle_type || leader.day) && (
-                <p className="mt-1.5 text-sm text-slate-400">
-                  {[
-                    normalizeCircleTypeValue(leader.circle_type),
-                    (() => {
-                      const freq = leader.frequency && leader.frequency !== 'Weekly' ? formatFrequencyLabel(leader.frequency) : null;
-                      if (leader.day && leader.time) {
-                        return freq ? `${freq} ${leader.day}s at ${formatTimeToAMPM(leader.time)}` : `${leader.day}s at ${formatTimeToAMPM(leader.time)}`;
-                      }
-                      if (leader.day) {
-                        return freq ? `${freq} ${leader.day}s` : `${leader.day}s`;
-                      }
-                      return freq;
-                    })()
-                  ].filter(Boolean).join(' · ')}
-                </p>
-              )}
-            </div>
-
-            {/* Last connection — small but noticeable, links to the Notes timeline */}
-            {lastConnectionLoaded && (
-              <Link
-                href={`/circle/${leaderId}/notes`}
-                className="group block shrink-0 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 transition-colors hover:border-vc-500/40 hover:bg-vc-500/[0.06] sm:max-w-[15rem] sm:text-right"
-                title="View connection history"
-              >
-                <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500 sm:justify-end">
-                  <svg className="h-3 w-3 text-vc-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" />
-                  </svg>
-                  Last connection
-                </div>
-                {lastConnection ? (
-                  <>
-                    <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 sm:justify-end">
-                      <span className="text-sm font-semibold text-slate-100">
-                        {formatDateOnlyForDisplay(lastConnection.date)}
-                      </span>
-                      {lastConnection.type && (
-                        <span className="text-xs font-medium text-vc-300">
-                          {lastConnection.type}
-                        </span>
-                      )}
-                    </div>
-                    {lastConnection.note && (
-                      <p className="mt-0.5 text-xs text-slate-400 line-clamp-1">
-                        {lastConnection.note}
-                      </p>
-                    )}
-                  </>
-                ) : (
-                  <p className="mt-1 text-sm text-slate-500 group-hover:text-slate-400">
-                    No connections yet — log one
-                  </p>
-                )}
-              </Link>
-            )}
-          </div>
-        </div>
+        <ProfileHeader
+          leader={leader}
+          leaderId={leaderId}
+          isEditing={isEditing}
+          isHostTeam={isHostTeam}
+          editedLeader={editedLeader}
+          isSavingLeader={isSavingLeader}
+          isResyncing={isResyncing}
+          lastConnection={lastConnection}
+          lastConnectionLoaded={lastConnectionLoaded}
+          handleSaveLeader={handleSaveLeader}
+          handleCancelLeaderEdit={handleCancelLeaderEdit}
+          handleResyncCcb={handleResyncCcb}
+          handleEditLeader={handleEditLeader}
+          setShowDeleteConfirm={setShowDeleteConfirm}
+        />
 
         {/* Editing mode sticky footer — mobile only, so Save/Cancel are always reachable */}
         {isEditing && (
-          <div className="lg:hidden fixed bottom-0 left-0 right-0 z-[10001] bg-zinc-900/95 backdrop-blur border-t border-zinc-700 px-4 py-3 flex items-center gap-3">
-            <button
-              onClick={handleSaveLeader}
-              disabled={isSavingLeader || !editedLeader.name?.trim()}
-              className="flex-1 inline-flex items-center justify-center px-4 py-2.5 bg-btn-primary text-white rounded-lg text-sm font-medium hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              {isSavingLeader ? (
-                <>
-                  <div className="w-4 h-4 mr-2 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                  Saving…
-                </>
-              ) : (
-                <>
-                  <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" />
-                  </svg>
-                  Save Changes
-                </>
-              )}
-            </button>
-            <button
-              onClick={handleCancelLeaderEdit}
-              disabled={isSavingLeader}
-              className="inline-flex items-center px-4 py-2.5 bg-zinc-700 hover:bg-zinc-600 text-slate-200 rounded-lg text-sm font-medium transition-colors disabled:opacity-50"
-            >
-              Cancel
-            </button>
-            <button
-              onClick={() => setShowDeleteConfirm(true)}
-              disabled={isSavingLeader}
-              className="inline-flex items-center px-3 py-2.5 bg-btn-danger text-white rounded-lg text-sm font-medium hover:opacity-90 transition-opacity disabled:opacity-50"
-              title="Delete"
-            >
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-              </svg>
-            </button>
-          </div>
+          <ProfileEditFooter
+            editedLeader={editedLeader}
+            isSavingLeader={isSavingLeader}
+            handleSaveLeader={handleSaveLeader}
+            handleCancelLeaderEdit={handleCancelLeaderEdit}
+            setShowDeleteConfirm={setShowDeleteConfirm}
+          />
         )}
 
         {/* Mobile Quick Actions - Show on mobile only, right after the name */}
@@ -2316,224 +1892,10 @@ export default function CircleLeaderProfilePage() {
           {isHostTeam && isTeamsToolkitEnabled() && renderTeamsToolkitAdminCard()}
 
           {/* Circle Leader Toolkit - Mobile (circle leaders only) */}
-          {!isHostTeam && <div className="bg-brand-dark border border-zinc-700 rounded-xl shadow-card-glass overflow-hidden">
-            <div className="px-4 py-3 border-b border-zinc-700 flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Circle Leader Toolkit</span>
-            </div>
-            <div className="p-4">
-
-              {(() => {
-                return (
-                  <div className="space-y-2">
-                    <button
-                      type="button"
-                      onClick={handleSendMagicLink}
-                      disabled={isSendingMagicLink || !circleSummaryEnabled}
-                      className="w-full h-9 flex items-center justify-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm font-medium hover:bg-emerald-500/20 hover:text-emerald-200 transition-colors disabled:opacity-50"
-                      title="Open your texting app with a pre-filled Circle Summary sign-in link"
-                    >
-                      <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 20 20" fill="currentColor">
-                        <path d="M2.003 5.884L10 9.882l7.997-3.998A2 2 0 0016 4H4a2 2 0 00-1.997 1.884z" />
-                        <path d="M18 8.118l-8 4-8-4V14a2 2 0 002 2h12a2 2 0 002-2V8.118z" />
-                      </svg>
-                      {isSendingMagicLink ? 'Generating link…' : 'Text Circle Toolkit link'}
-                    </button>
-
-                    {leader.ccb_group_id && (
-                      <button
-                        type="button"
-                        onClick={handleOpenCircleSummaryPage}
-                        disabled={isOpeningCircleSummary || !circleSummaryEnabled}
-                        className="w-full h-9 flex items-center justify-center gap-2 rounded-lg border border-zinc-600 bg-zinc-700 text-slate-100 text-sm font-medium shadow-sm hover:bg-zinc-600 hover:border-zinc-500 transition-colors disabled:opacity-50"
-                        title="Open the leader's Circle Summary page in a new tab (auto sign-in)"
-                      >
-                        <img src="/Circles Logo V2-White.png" alt="" className="w-4 h-4 shrink-0 object-contain" />
-                        {isOpeningCircleSummary ? 'Opening…' : 'Open Toolkit'}
-                      </button>
-                    )}
-
-                    {renderCircleSummaryAccessControl()}
-                    {renderCircleToolkitOnboardingTrigger()}
-
-                    <div className="mt-3 flex items-center justify-between gap-2 rounded-lg border border-zinc-700 bg-zinc-900/30 px-3 py-2">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <svg className={`w-4 h-4 shrink-0 ${leader.email_reminders_enabled ? 'text-emerald-400' : 'text-slate-400'}`} fill="currentColor" viewBox="0 0 20 20">
-                          <path d="M2.003 5.884L10 9.882l7.997-3.998A2 2 0 0016 4H4a2 2 0 00-1.997 1.884z" />
-                          <path d="M18 8.118l-8 4-8-4V14a2 2 0 002 2h12a2 2 0 002-2V8.118z" />
-                        </svg>
-                        <span className="text-xs font-medium text-slate-300 whitespace-nowrap">Email Reminders</span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={handleToggleEmailReminders}
-                        className={`shrink-0 min-w-[72px] text-xs px-2.5 py-1.5 rounded-md border transition-colors ${
-                          leader.email_reminders_enabled
-                            ? 'text-emerald-300 hover:text-emerald-200 bg-emerald-900/30 hover:bg-emerald-900/45 border-emerald-800/40'
-                            : 'text-slate-300 hover:text-white bg-zinc-700/30 hover:bg-zinc-700/60 border-zinc-700'
-                        }`}
-                      >
-                        {leader.email_reminders_enabled ? 'Enabled' : 'Disabled'}
-                      </button>
-                    </div>
-                  </div>
-                );
-              })()}
-            </div>
-          </div>}
+          {!isHostTeam && <CircleLeaderToolkitCard {...circleToolkitProps} />}
 
           {/* Quick Actions - Mobile */}
-          <div className="bg-brand-dark border border-zinc-700 rounded-xl shadow-card-glass overflow-hidden">
-            <div className="px-4 py-3 border-b border-zinc-700">
-              <span className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Quick Actions</span>
-            </div>
-            <div className="divide-y divide-zinc-700/50">
-
-            {/* Follow Up */}
-            <div>
-              <div className="w-full flex items-center justify-between px-4 py-3 text-slate-200 text-sm">
-                <div className="flex items-center gap-2.5">
-                  <svg className={`w-4 h-4 ${leader.follow_up_required ? 'text-orange-500' : 'text-slate-400'}`} fill="currentColor" viewBox="0 0 20 20">
-                    <path fillRule="evenodd" d={leader.follow_up_required ?
-                      "M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" :
-                      "M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z"
-                    } clipRule="evenodd" />
-                  </svg>
-                  {isUpdatingFollowUp ? 'Updating...' : 'Follow-Up'}
-                </div>
-                <button
-                  onClick={handleFollowUpClick}
-                  disabled={isUpdatingFollowUp}
-                  className="text-xs text-orange-300 hover:text-orange-200 bg-orange-900/30 hover:bg-orange-900/45 border border-orange-800/40 px-3 py-1.5 rounded-md transition-colors disabled:opacity-50"
-                >
-                  {leader.follow_up_required ? 'Turn Off' : 'Turn On'}
-                </button>
-              </div>
-
-              {leader.follow_up_required && (leader.follow_up_date || leader.follow_up_note?.trim()) && (
-                <div className="px-4 py-3 bg-zinc-700/20 border-t border-zinc-700/50 space-y-2.5">
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      {leader.follow_up_date && (
-                        <>
-                          <div className="text-xs text-slate-300">
-                            {new Date(leader.follow_up_date + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
-                          </div>
-                          <div className={`text-xs ${
-                            getFollowUpStatus(leader.follow_up_date).isOverdue
-                              ? 'text-red-400'
-                              : 'text-green-400'
-                          }`}>
-                            {getFollowUpStatus(leader.follow_up_date).isOverdue && 'Overdue'}
-                            {!getFollowUpStatus(leader.follow_up_date).isOverdue && 'Scheduled'}
-                          </div>
-                        </>
-                      )}
-                    </div>
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setFollowUpDateValue(leader.follow_up_date || '');
-                        setFollowUpTimeValue(leader.follow_up_time || '');
-                        setFollowUpNoteValue(leader.follow_up_note || '');
-                        setShowFollowUpDateModal(true);
-                      }}
-                      className="btn-ghost px-3 py-1.5 rounded-lg text-xs"
-                    >
-                      Edit
-                    </button>
-                  </div>
-                  <div>
-                    {leader.follow_up_note?.trim() && (
-                      <div className="rounded-md border border-zinc-700/70 bg-brand-dark/60 px-2.5 py-2">
-                        <div className="text-[11px] uppercase tracking-wide text-slate-500">Follow-Up Note</div>
-                        <div className="mt-1 text-xs text-slate-200 whitespace-pre-wrap break-words">{leader.follow_up_note}</div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <button
-              onClick={() => setShowLogConnectionModal(true)}
-              className="w-full flex items-center px-4 py-3 text-slate-200 hover:bg-zinc-700/50 text-sm transition-colors"
-            >
-              <div className="flex items-center gap-2.5">
-                <svg className="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                </svg>
-                Log Connection
-              </div>
-            </button>
-            
-            {!isHostTeam && (
-              <button
-                onClick={() => setShowConnectPersonModal(true)}
-                className="w-full flex items-center px-4 py-3 text-slate-200 hover:bg-zinc-700/50 text-sm transition-colors"
-              >
-                <div className="flex items-center gap-2.5">
-                  <svg className="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" />
-                  </svg>
-                  Connect New Person
-                </div>
-              </button>
-            )}
-
-            {!isHostTeam && (
-              <button
-                onClick={() => setShowInvitePersonModal(true)}
-                className="w-full flex items-center px-4 py-3 text-slate-200 hover:bg-zinc-700/50 text-sm transition-colors"
-              >
-                <div className="flex items-center gap-2.5">
-                  <svg className="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" />
-                  </svg>
-                  Invite a Person
-                </div>
-              </button>
-            )}
-
-            {/* Message Link */}
-            <Link
-              href={`/circle/${leaderId}/messaging`}
-              className="w-full flex items-center justify-between px-4 py-3 text-slate-200 hover:bg-zinc-700/50 text-sm transition-colors"
-            >
-              <div className="flex items-center gap-2.5">
-                <svg className="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.86 9.86 0 01-4-.83L3 20l1.17-3.5A7.96 7.96 0 013 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
-                </svg>
-                Message
-              </div>
-              <svg className="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" />
-              </svg>
-            </Link>
-
-            {/* View Roster Link */}
-            {leader?.ccb_group_id && (
-              <Link
-                href={`/circle/${leaderId}/roster`}
-                className="w-full flex items-center justify-between px-4 py-3 text-slate-200 hover:bg-zinc-700/50 text-sm transition-colors"
-              >
-                <div className="flex items-center gap-2.5">
-                  <svg className="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
-                  </svg>
-                  View Roster
-                </div>
-                <div className="flex items-center gap-2">
-                  {rosterCount !== null && rosterCount > 0 && (
-                    <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 text-xs font-semibold bg-zinc-600 text-white rounded-full">{rosterCount}</span>
-                  )}
-                  <svg className="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" />
-                  </svg>
-                </div>
-              </Link>
-            )}
-            </div>
-          </div>
+          <QuickActionsCard {...quickActionsProps} />
 
         </div>
 
@@ -2541,688 +1903,50 @@ export default function CircleLeaderProfilePage() {
           {/* Main Profile Info */}
           <div className="lg:col-span-2 flex flex-col gap-6">
             {/* Circle / Team Info */}
-            <div className="order-4 lg:order-3 lg:flex-1 bg-brand-dark border border-zinc-700 rounded-xl shadow-card-glass">
-              <div className="px-6 py-4 border-b border-zinc-700">
-                <h2 className="text-base font-semibold text-white">{isHostTeam ? 'Team Info' : 'Circle Info'}</h2>
-              </div>
-              <div className="p-6">
-                {leaderError && (
-                  <div className="mb-4 flex items-center text-sm text-red-600 dark:text-red-400">
-                    <svg className="w-4 h-4 mr-2" fill="currentColor" viewBox="0 0 20 20">
-                      <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clipRule="evenodd" />
-                    </svg>
-                    {leaderError}
-                  </div>
-                )}
-                <dl className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {/* Circle Name (circle) / Team Name (host team) - full width */}
-                  <div className="sm:col-span-2">
-                    <dt className="text-sm font-medium text-slate-400">{isHostTeam ? 'Team Name' : 'Circle Name'}</dt>
-                    <dd className="mt-1">
-                      {isEditing ? (
-                        <input
-                          type="text"
-                          value={isHostTeam
-                            ? (editedLeader.team_name !== undefined ? editedLeader.team_name : (leader.team_name || ''))
-                            : (editedLeader.circle_name !== undefined ? editedLeader.circle_name : (leader.circle_name || leader.name || ''))}
-                          onChange={(e) => handleLeaderFieldChange(isHostTeam ? 'team_name' : 'circle_name', e.target.value)}
-                          className="w-full px-3 py-1 text-sm border border-zinc-600 rounded-md bg-zinc-700 text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-vc-500 focus:border-transparent"
-                          placeholder={isHostTeam ? 'e.g. Fire Mound Usher Team' : 'e.g. FMT | S3 | Casey and Ashley Bates'}
-                        />
-                      ) : (
-                        <span className="text-sm text-slate-200">
-                          {isHostTeam ? (leader.team_name || 'Not provided') : (leader.circle_name || leader.name || 'Not provided')}
-                        </span>
-                      )}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-sm font-medium text-slate-400">Status</dt>
-                    <dd className="mt-1">
-                      {isEditing ? (
-                        <select
-                          value={editedLeader.status || 'active'}
-                          onChange={(e) => handleLeaderFieldChange('status', e.target.value)}
-                          className="w-full px-3 py-1 text-sm border border-zinc-600 rounded-md bg-zinc-700 text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-vc-500 focus:border-transparent"
-                        >
-                          {statuses.map((status) => (
-                            <option key={status.id} value={status.value}>
-                              {status.value.charAt(0).toUpperCase() + status.value.slice(1)}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        <span className="text-sm text-slate-200">
-                          {leader.status === 'off-boarding'
-                            ? 'Off-boarding'
-                            : leader.status
-                              ? leader.status.charAt(0).toUpperCase() + leader.status.slice(1)
-                              : 'Unknown'}
-                        </span>
-                      )}
-                    </dd>
-                  </div>
-                  {!isHostTeam && <div>
-                    <dt className="text-sm font-medium text-slate-400">Circle Type</dt>
-                    <dd className="mt-1">
-                      {isEditing ? (
-                        <select
-                          value={editedLeader.circle_type || ''}
-                          onChange={(e) => handleLeaderFieldChange('circle_type', e.target.value)}
-                          className="w-full px-3 py-1 text-sm border border-zinc-600 rounded-md bg-zinc-700 text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-vc-500 focus:border-transparent"
-                        >
-                          <option value="">Select Circle Type</option>
-                          {circleTypes.map((type) => (
-                            <option key={type.id} value={type.value}>
-                              {type.value}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        <span className="text-sm text-slate-200">{normalizeCircleTypeValue(leader.circle_type) || 'Not specified'}</span>
-                      )}
-                    </dd>
-                  </div>}
-                  {/* CCB's "Circle Location" classification — where the circle
-                      meets (campus / city / online), not the street address. */}
-                  {!isHostTeam && <div>
-                    <dt className="text-sm font-medium text-slate-400">Circle Location</dt>
-                    <dd className="mt-1">
-                      {isEditing ? (
-                        <select
-                          value={editedLeader.circle_location || ''}
-                          onChange={(e) => handleLeaderFieldChange('circle_location', e.target.value)}
-                          className="w-full px-3 py-1 text-sm border border-zinc-600 rounded-md bg-zinc-700 text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-vc-500 focus:border-transparent"
-                        >
-                          <option value="">Select Circle Location</option>
-                          {CIRCLE_LOCATION_OPTIONS.map((option) => (
-                            <option key={option} value={option}>
-                              {option}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        <span className="text-sm text-slate-200">{leader.circle_location || 'Not specified'}</span>
-                      )}
-                    </dd>
-                  </div>}
-                  {!isHostTeam && <div>
-                    <dt className="text-sm font-medium text-slate-400">Meeting Day</dt>
-                    <dd className="mt-1">
-                      {isEditing ? (
-                        <select
-                          value={editedLeader.day || ''}
-                          onChange={(e) => handleLeaderFieldChange('day', e.target.value)}
-                          className="w-full px-3 py-1 text-sm border border-zinc-600 rounded-md bg-zinc-700 text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-vc-500 focus:border-transparent"
-                        >
-                          <option value="">Select Day</option>
-                          <option value="Monday">Monday</option>
-                          <option value="Tuesday">Tuesday</option>
-                          <option value="Wednesday">Wednesday</option>
-                          <option value="Thursday">Thursday</option>
-                          <option value="Friday">Friday</option>
-                          <option value="Saturday">Saturday</option>
-                          <option value="Sunday">Sunday</option>
-                        </select>
-                      ) : (
-                        <span className="text-sm text-slate-200">{leader.day || 'Not specified'}</span>
-                      )}
-                    </dd>
-                  </div>}
-                  {!isHostTeam && <div>
-                    <dt className="text-sm font-medium text-slate-400">Meeting Time</dt>
-                    <dd className="mt-1">
-                      {isEditing ? (
-                        <input
-                          type="time"
-                          value={leader.time?.includes('AM') || leader.time?.includes('PM')
-                            ? convertAMPMTo24Hour(leader.time)
-                            : editedLeader.time || ''}
-                          onChange={(e) => handleLeaderFieldChange('time', e.target.value)}
-                          className="w-full px-3 py-1 text-sm border border-zinc-600 rounded-md bg-zinc-700 text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-vc-500 focus:border-transparent"
-                        />
-                      ) : (
-                        <span className="text-sm text-slate-200">{formatTimeToAMPM(leader.time || '') || 'Not specified'}</span>
-                      )}
-                    </dd>
-                  </div>}
-                  {!isHostTeam && <div>
-                    <dt className="text-sm font-medium text-slate-400">Meeting Frequency</dt>
-                    <dd className="mt-1">
-                      {isEditing ? (
-                        <select
-                          value={editedLeader.frequency || ''}
-                          onChange={(e) => handleLeaderFieldChange('frequency', e.target.value)}
-                          className="w-full px-3 py-1 text-sm border border-zinc-600 rounded-md bg-zinc-700 text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-vc-500 focus:border-transparent"
-                        >
-                          <option value="">Select Frequency</option>
-                          {frequencies.map((frequency) => (
-                            <option key={frequency.id} value={frequency.value}>
-                              {formatFrequencyLabel(frequency.value)}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        <span className="text-sm text-slate-200">{leader.frequency || 'Not specified'}</span>
-                      )}
-                    </dd>
-                  </div>}
-                  {!isHostTeam && /(bi-?week|every other)/i.test((isEditing ? editedLeader.frequency : leader.frequency) || '') && (
-                  <div>
-                    <dt className="text-sm font-medium text-slate-400">Bi-weekly Start Date</dt>
-                    <dd className="mt-1">
-                      {isEditing ? (
-                        <input
-                          type="date"
-                          value={editedLeader.meeting_start_date !== undefined ? (editedLeader.meeting_start_date || '') : (leader.meeting_start_date || '')}
-                          onChange={(e) => handleLeaderFieldChange('meeting_start_date', e.target.value)}
-                          className="w-full px-3 py-1 text-sm border border-zinc-600 rounded-md bg-zinc-700 text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-vc-500 focus:border-transparent"
-                        />
-                      ) : (
-                        <span className="text-sm text-slate-200">{leader.meeting_start_date || 'Not set'}</span>
-                      )}
-                    </dd>
-                  </div>
-                  )}
-                  <div>
-                    <dt className="text-sm font-medium text-slate-400">Director</dt>
-                    <dd className="mt-1">
-                      {isEditing ? (
-                        <select
-                          value={isHostTeam ? (editedLeader.director || '') : (editedLeader.acpd || '')}
-                          onChange={(e) => handleLeaderFieldChange(isHostTeam ? 'director' : 'acpd', e.target.value)}
-                          className="w-full px-3 py-1 text-sm border border-zinc-600 rounded-md bg-zinc-700 text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-vc-500 focus:border-transparent"
-                        >
-                          <option value="">Select Director</option>
-                          {(isHostTeam ? hostTeamDirectors : directors).map((d) => (
-                            <option key={d.id} value={d.name}>{d.name}</option>
-                          ))}
-                        </select>
-                      ) : (
-                        <span className="text-sm text-slate-200">
-                          {isHostTeam ? (leader.director || 'Not assigned') : (leader.acpd || 'Not assigned')}
-                        </span>
-                      )}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-sm font-medium text-slate-400">Campus</dt>
-                    <dd className="mt-1">
-                      {isEditing ? (
-                        <select
-                          value={editedLeader.campus || ''}
-                          onChange={(e) => handleLeaderFieldChange('campus', e.target.value)}
-                          className="w-full px-3 py-1 text-sm border border-zinc-600 rounded-md bg-zinc-700 text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-vc-500 focus:border-transparent"
-                        >
-                          <option value="">Select Campus</option>
-                          {campuses.map((campus) => (
-                            <option key={campus.id} value={campus.value}>
-                              {campus.value}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        <span className="text-sm text-slate-200">{leader.campus || 'Not specified'}</span>
-                      )}
-                    </dd>
-                  </div>
-                  {!isHostTeam && <div className="sm:col-span-2">
-                    <dt className="text-sm font-medium text-slate-400">Location</dt>
-                    <dd className="mt-1">
-                      {isEditing ? (
-                        <input
-                          type="text"
-                          value={editedLeader.location !== undefined ? editedLeader.location : (leader.location || '')}
-                          onChange={(e) => handleLeaderFieldChange('location', e.target.value)}
-                          placeholder="e.g. Flower Mound — Smith home"
-                          className="w-full px-3 py-1 text-sm border border-zinc-600 rounded-md bg-zinc-700 text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-vc-500 focus:border-transparent"
-                        />
-                      ) : (
-                        <span className="text-sm text-slate-200">{leader.location || 'Not specified'}</span>
-                      )}
-                    </dd>
-                  </div>}
-                  {!isHostTeam && <div>
-                    <dt className="text-sm font-medium text-slate-400">CCB Group ID</dt>
-                    <dd className="mt-1">
-                      {isEditing ? (
-                        <input
-                          type="text"
-                          value={editedLeader.ccb_group_id !== undefined ? editedLeader.ccb_group_id : (leader.ccb_group_id || '')}
-                          onChange={(e) => handleLeaderFieldChange('ccb_group_id', e.target.value)}
-                          placeholder="e.g. 201"
-                          className="w-full px-3 py-1 text-sm border border-zinc-600 rounded-md bg-zinc-700 text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-vc-500 focus:border-transparent"
-                        />
-                      ) : (
-                        <span className="text-sm text-slate-200">{leader.ccb_group_id || 'Not set'}</span>
-                      )}
-                    </dd>
-                  </div>}
-                  {!isHostTeam && isEditing && <div>
-                    <dt className="text-sm font-medium text-slate-400">
-                      CCB Event IDs
-                      <span className="ml-1.5 text-xs font-normal text-slate-500">(optional)</span>
-                    </dt>
-                    <dd className="mt-1">
-                      <input
-                        type="text"
-                        value={ccbEventIdsInput}
-                        onChange={(e) => setCcbEventIdsInput(e.target.value)}
-                        placeholder="e.g. 8757, 8801"
-                        className="w-full px-3 py-1 text-sm border border-zinc-600 rounded-md bg-zinc-700 text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-vc-500 focus:border-transparent"
-                      />
-                      <p className="mt-1.5 text-xs text-slate-500">
-                        CCB event IDs backing this circle&apos;s attendance. Usually filled automatically by &ldquo;Re-sync from CCB&rdquo;; override only if needed.
-                      </p>
-                    </dd>
-                  </div>}
-                  {!isHostTeam && (isEditing || leader.ccb_group_name) && <div>
-                    <dt className="text-sm font-medium text-slate-400">
-                      CCB Group Name Override
-                      {isEditing && <span className="ml-1.5 text-xs font-normal text-slate-500">(optional)</span>}
-                    </dt>
-                    <dd className="mt-1">
-                      {isEditing ? (
-                        <>
-                          <input
-                            type="text"
-                            value={editedLeader.ccb_group_name !== undefined ? editedLeader.ccb_group_name : (leader.ccb_group_name || '')}
-                            onChange={(e) => handleLeaderFieldChange('ccb_group_name', e.target.value)}
-                            placeholder="e.g. LVT | S1 | Todd Baden"
-                            className="w-full px-3 py-1 text-sm border border-zinc-600 rounded-md bg-zinc-700 text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-vc-500 focus:border-transparent"
-                          />
-                          <p className="mt-1.5 text-xs text-slate-500">
-                            Radius normally finds this circle&apos;s attendance and calendar in CCB using the leader&apos;s name. If the group is saved under a different name in CCB, type that exact name here so the data lines up. Leave blank to use the leader&apos;s name.
-                          </p>
-                        </>
-                      ) : (
-                        <span className="text-sm text-slate-200">{leader.ccb_group_name}</span>
-                      )}
-                    </dd>
-                  </div>}
-                  {/* Link is derived from the Group ID, so it's view-only (hidden while editing). */}
-                  {!isHostTeam && !isEditing && <div className="sm:col-span-2">
-                    <dt className="text-sm font-medium text-slate-400">CCB Circle Link</dt>
-                    <dd className="mt-1">
-                      {(
-                        <span className="text-sm text-slate-200">
-                          {leader.ccb_group_id ? (
-                            <div className="flex flex-wrap gap-2">
-                              <a
-                                href={`https://valleycreekchurch.ccbchurch.com/goto/groups/${leader.ccb_group_id}/events`}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center px-3 py-2 bg-gray-100/80 dark:bg-gray-700/60 text-gray-700 dark:text-gray-300 hover:bg-gray-200/80 dark:hover:bg-gray-600/60 rounded-xl transition-all duration-200 text-sm font-medium hover:scale-[1.02] active:scale-[0.98] backdrop-blur-sm"
-                              >
-                                <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                                </svg>
-                                View CCB Calendar
-                              </a>
-                              <a
-                                href={`https://valleycreekchurch.ccbchurch.com/group_edit.php?ax=edit&group_id=${leader.ccb_group_id}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center px-3 py-2 bg-gray-100/80 dark:bg-gray-700/60 text-gray-700 dark:text-gray-300 hover:bg-gray-200/80 dark:hover:bg-gray-600/60 rounded-xl transition-all duration-200 text-sm font-medium hover:scale-[1.02] active:scale-[0.98] backdrop-blur-sm"
-                              >
-                                <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-                                </svg>
-                                Edit Group in CCB
-                              </a>
-                            </div>
-                          ) : leader.ccb_profile_link ? (
-                            <a
-                              href={leader.ccb_profile_link}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center px-3 py-2 bg-gray-100/80 dark:bg-gray-700/60 text-gray-700 dark:text-gray-300 hover:bg-gray-200/80 dark:hover:bg-gray-600/60 rounded-xl transition-all duration-200 text-sm font-medium hover:scale-[1.02] active:scale-[0.98] backdrop-blur-sm"
-                            >
-                              <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
-                              </svg>
-                              View CCB Circle
-                            </a>
-                          ) : (
-                            'Not specified'
-                          )}
-                        </span>
-                      )}
-                    </dd>
-                  </div>}
-                </dl>
-              </div>
-            </div>
+            <CircleInfoSection
+              leader={leader}
+              editedLeader={editedLeader}
+              isEditing={isEditing}
+              isHostTeam={isHostTeam}
+              leaderError={leaderError}
+              statuses={statuses}
+              circleTypes={circleTypes}
+              frequencies={frequencies}
+              campuses={campuses}
+              directors={directors}
+              hostTeamDirectors={hostTeamDirectors}
+              ccbEventIdsInput={ccbEventIdsInput}
+              setCcbEventIdsInput={setCcbEventIdsInput}
+              handleLeaderFieldChange={handleLeaderFieldChange}
+            />
 
             {/* Primary Leader */}
-            <div className="order-1 lg:order-1 bg-brand-dark border border-zinc-700 rounded-xl shadow-card-glass">
-              <div className="px-6 py-4 border-b border-zinc-700">
-                <h2 className="text-base font-semibold text-white">Primary Leader</h2>
-              </div>
-              <div className="p-6">
-                {isEditing && !isHostTeam && (
-                  <div className="mb-4">
-                    <CCBPersonLookup
-                      size="sm"
-                      label="Fill from CCB"
-                      placeholder="Search CCB by name or phone to auto-fill..."
-                      onSelect={(person: CCBPerson) => {
-                        handleLeaderFieldChange('name', person.fullName);
-                        if (person.mobilePhone || person.phone) {
-                          handleLeaderFieldChange('phone', person.mobilePhone || person.phone);
-                        }
-                        if (person.email) {
-                          handleLeaderFieldChange('email', person.email);
-                        }
-                        if (person.profileLink) {
-                          handleLeaderFieldChange('leader_ccb_profile_link', person.profileLink);
-                        }
-                      }}
-                    />
-                  </div>
-                )}
-                <dl className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="sm:col-span-2">
-                    <dt className="text-sm font-medium text-slate-400">Name</dt>
-                    <dd className="mt-1">
-                      {isEditing ? (
-                        <input
-                          type="text"
-                          value={editedLeader.name || ''}
-                          onChange={(e) => handleLeaderFieldChange('name', e.target.value)}
-                          className="w-full px-3 py-1 text-sm border border-zinc-600 rounded-md bg-zinc-700 text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-vc-500 focus:border-transparent"
-                          placeholder="Enter primary leader name"
-                        />
-                      ) : (
-                        <span className="text-sm text-slate-200">{leader.name || 'Not provided'}</span>
-                      )}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-sm font-medium text-slate-400">Phone</dt>
-                    <dd className="mt-1">
-                      {isEditing ? (
-                        <input
-                          type="tel"
-                          value={editedLeader.phone || ''}
-                          onChange={(e) => handleLeaderFieldChange('phone', e.target.value)}
-                          className="w-full px-3 py-1 text-sm border border-zinc-600 rounded-md bg-zinc-700 text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-vc-500 focus:border-transparent"
-                          placeholder="Enter phone"
-                        />
-                      ) : leader.phone ? (
-                        <button
-                          onClick={() => setPhoneActionModal({ phone: leader.phone!, name: leader.name })}
-                          className="inline-flex items-center gap-1.5 text-sm text-vc-400 hover:text-vc-300 transition-colors"
-                        >
-                          <svg className="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" />
-                          </svg>
-                          {leader.phone}
-                        </button>
-                      ) : (
-                        <span className="text-sm text-slate-500">Not provided</span>
-                      )}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-sm font-medium text-slate-400">Email</dt>
-                    <dd className="mt-1">
-                      {isEditing ? (
-                        <input
-                          type="email"
-                          value={editedLeader.email || ''}
-                          onChange={(e) => handleLeaderFieldChange('email', e.target.value)}
-                          className="w-full px-3 py-1 text-sm border border-zinc-600 rounded-md bg-zinc-700 text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-vc-500 focus:border-transparent"
-                          placeholder="Enter email"
-                        />
-                      ) : leader.email ? (
-                        <button
-                          onClick={() => openEmailLink(leader.email!, leader.name)}
-                          title={leader.email}
-                          className="inline-flex items-center gap-1.5 text-sm text-vc-400 hover:text-vc-300 transition-colors max-w-full min-w-0"
-                        >
-                          <svg className="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 8l7.89 4.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
-                          </svg>
-                          <span className="truncate">{leader.email}</span>
-                        </button>
-                      ) : (
-                        <span className="text-sm text-slate-500">Not provided</span>
-                      )}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-400"><Cake className="h-4 w-4" />Birthday</dt>
-                    <dd className="mt-1">
-                      {isEditing ? (
-                        <input
-                          type="date"
-                          value={editedLeader.birthday !== undefined ? editedLeader.birthday : (leader.birthday || '')}
-                          onChange={(e) => handleLeaderFieldChange('birthday', e.target.value)}
-                          className="w-full px-3 py-1 text-sm border border-zinc-600 rounded-md bg-zinc-700 text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-vc-500 focus:border-transparent"
-                        />
-                      ) : (
-                        <span className="text-sm text-slate-200">
-                          {leader.birthday
-                            ? new Date(leader.birthday + 'T00:00:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
-                            : 'Not set'}
-                        </span>
-                      )}
-                    </dd>
-                  </div>
-                  {!isHostTeam && <div className="sm:col-span-2">
-                    <dt className="text-sm font-medium text-slate-400">
-                      {isEditing ? 'CCB Individual ID' : 'CCB Profile Link'}
-                      {isEditing && <span className="ml-1.5 text-xs font-normal text-slate-500">(optional)</span>}
-                    </dt>
-                    <dd className="mt-1">
-                      {isEditing ? (
-                        <input
-                          type="text"
-                          value={ccbIndividualIdInput}
-                          onChange={(e) => setCcbIndividualIdInput(e.target.value)}
-                          placeholder="e.g. 10501"
-                          className="w-full px-3 py-1 text-sm border border-zinc-600 rounded-md bg-zinc-700 text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-vc-500 focus:border-transparent"
-                        />
-                      ) : (
-                        <span className="text-sm text-slate-200">
-                          {leader.leader_ccb_profile_link ? (
-                            <a
-                              href={leader.leader_ccb_profile_link}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center px-3 py-2 bg-gray-100/80 dark:bg-gray-700/60 text-gray-700 dark:text-gray-300 hover:bg-gray-200/80 dark:hover:bg-gray-600/60 rounded-xl transition-all duration-200 text-sm font-medium hover:scale-[1.02] active:scale-[0.98] backdrop-blur-sm"
-                            >
-                              <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
-                              </svg>
-                              View Leader Profile
-                            </a>
-                          ) : (
-                            'Not specified'
-                          )}
-                        </span>
-                      )}
-                    </dd>
-                  </div>}
-                </dl>
-              </div>
-            </div>
+            <PrimaryLeaderSection
+              leader={leader}
+              editedLeader={editedLeader}
+              isEditing={isEditing}
+              isHostTeam={isHostTeam}
+              ccbIndividualIdInput={ccbIndividualIdInput}
+              setCcbIndividualIdInput={setCcbIndividualIdInput}
+              handleLeaderFieldChange={handleLeaderFieldChange}
+              setPhoneActionModal={setPhoneActionModal}
+              openEmailLink={openEmailLink}
+            />
 
             {/* Additional Leader — only for circles, and only once someone is set
                 (or while editing, so one can be added or cleared out). */}
             {!isHostTeam && (hasAdditionalLeader || isEditing) && (
-              <div className="order-2 lg:order-2 bg-brand-dark border border-zinc-700 rounded-xl shadow-card-glass">
-                <div className="px-6 py-4 border-b border-zinc-700 flex items-center justify-between gap-3">
-                  <h2 className="text-base font-semibold text-white">Additional Leader</h2>
-                  {isEditing && (
-                    <button
-                      type="button"
-                      onClick={handleRemoveAdditionalLeader}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[13px] font-medium text-red-300 bg-red-500/15 border border-red-500/30 hover:bg-red-500/25 transition-colors"
-                      title="Clear this person from the circle"
-                    >
-                      <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                      </svg>
-                      Remove
-                    </button>
-                  )}
-                </div>
-                <div className="p-6">
-                  {isEditing && (
-                    <div className="mb-4">
-                      <CCBPersonLookup
-                        size="sm"
-                        label="Fill from CCB"
-                        placeholder="Search CCB by name or phone to auto-fill..."
-                        withFullProfile
-                        onSelect={(person: CCBPerson) => {
-                          handleLeaderFieldChange('additional_leader_name', person.fullName);
-                          if (person.mobilePhone || person.phone) {
-                            handleLeaderFieldChange('additional_leader_phone', person.mobilePhone || person.phone);
-                          }
-                          if (person.email) {
-                            handleLeaderFieldChange('additional_leader_email', person.email);
-                          }
-                          if (person.birthday) {
-                            handleLeaderFieldChange('additional_leader_birthday', person.birthday);
-                          }
-                          if (person.profileLink) {
-                            handleLeaderFieldChange('additional_leader_ccb_profile_link', person.profileLink);
-                            setAdditionalCcbIndividualIdInput(extractCcbIndividualId(person.profileLink) || '');
-                          }
-                        }}
-                      />
-                    </div>
-                  )}
-                  <dl className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className="sm:col-span-2">
-                      <dt className="text-sm font-medium text-slate-400">Name</dt>
-                      <dd className="mt-1">
-                        {isEditing ? (
-                          <input
-                            type="text"
-                            value={editedLeader.additional_leader_name || ''}
-                            onChange={(e) => handleLeaderFieldChange('additional_leader_name', e.target.value)}
-                            className="w-full px-3 py-1 text-sm border border-zinc-600 rounded-md bg-zinc-700 text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-vc-500 focus:border-transparent"
-                            placeholder="Enter additional leader name"
-                          />
-                        ) : (
-                          <span className="text-sm text-slate-200">{leader.additional_leader_name || 'Not provided'}</span>
-                        )}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-sm font-medium text-slate-400">Phone</dt>
-                      <dd className="mt-1">
-                        {isEditing ? (
-                          <input
-                            type="tel"
-                            value={editedLeader.additional_leader_phone || ''}
-                            onChange={(e) => handleLeaderFieldChange('additional_leader_phone', e.target.value)}
-                            className="w-full px-3 py-1 text-sm border border-zinc-600 rounded-md bg-zinc-700 text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-vc-500 focus:border-transparent"
-                            placeholder="Enter phone"
-                          />
-                        ) : leader.additional_leader_phone ? (
-                          <button
-                            onClick={() => setPhoneActionModal({ phone: leader.additional_leader_phone!, name: leader.additional_leader_name || 'Additional Leader' })}
-                            className="inline-flex items-center gap-1.5 text-sm text-vc-400 hover:text-vc-300 transition-colors"
-                          >
-                            <svg className="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" />
-                            </svg>
-                            {leader.additional_leader_phone}
-                          </button>
-                        ) : (
-                          <span className="text-sm text-slate-500">Not provided</span>
-                        )}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-sm font-medium text-slate-400">Email</dt>
-                      <dd className="mt-1">
-                        {isEditing ? (
-                          <input
-                            type="email"
-                            value={editedLeader.additional_leader_email || ''}
-                            onChange={(e) => handleLeaderFieldChange('additional_leader_email', e.target.value)}
-                            className="w-full px-3 py-1 text-sm border border-zinc-600 rounded-md bg-zinc-700 text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-vc-500 focus:border-transparent"
-                            placeholder="Enter email"
-                          />
-                        ) : leader.additional_leader_email ? (
-                          <button
-                            onClick={() => openEmailLink(leader.additional_leader_email!, leader.additional_leader_name || '')}
-                            title={leader.additional_leader_email}
-                            className="inline-flex items-center gap-1.5 text-sm text-vc-400 hover:text-vc-300 transition-colors max-w-full min-w-0"
-                          >
-                            <svg className="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 8l7.89 4.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
-                            </svg>
-                            <span className="truncate">{leader.additional_leader_email}</span>
-                          </button>
-                        ) : (
-                          <span className="text-sm text-slate-500">Not provided</span>
-                        )}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-400"><Cake className="h-4 w-4" />Birthday</dt>
-                      <dd className="mt-1">
-                        {isEditing ? (
-                          <input
-                            type="date"
-                            value={editedLeader.additional_leader_birthday || ''}
-                            onChange={(e) => handleLeaderFieldChange('additional_leader_birthday', e.target.value)}
-                            className="w-full px-3 py-1 text-sm border border-zinc-600 rounded-md bg-zinc-700 text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-vc-500 focus:border-transparent"
-                          />
-                        ) : (
-                          <span className="text-sm text-slate-200">
-                            {leader.additional_leader_birthday
-                              ? new Date(leader.additional_leader_birthday + 'T00:00:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
-                              : 'Not set'}
-                          </span>
-                        )}
-                      </dd>
-                    </div>
-                    <div className="sm:col-span-2">
-                      <dt className="text-sm font-medium text-slate-400">
-                        {isEditing ? 'CCB Individual ID' : 'CCB Profile Link'}
-                        {isEditing && <span className="ml-1.5 text-xs font-normal text-slate-500">(optional)</span>}
-                      </dt>
-                      <dd className="mt-1">
-                        {isEditing ? (
-                          <input
-                            type="text"
-                            value={additionalCcbIndividualIdInput}
-                            onChange={(e) => setAdditionalCcbIndividualIdInput(e.target.value)}
-                            placeholder="e.g. 10501"
-                            className="w-full px-3 py-1 text-sm border border-zinc-600 rounded-md bg-zinc-700 text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-vc-500 focus:border-transparent"
-                          />
-                        ) : (
-                          <span className="text-sm text-slate-200">
-                            {leader.additional_leader_ccb_profile_link ? (
-                              <a
-                                href={leader.additional_leader_ccb_profile_link}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center px-3 py-2 bg-gray-100/80 dark:bg-gray-700/60 text-gray-700 dark:text-gray-300 hover:bg-gray-200/80 dark:hover:bg-gray-600/60 rounded-xl transition-all duration-200 text-sm font-medium hover:scale-[1.02] active:scale-[0.98] backdrop-blur-sm"
-                              >
-                                <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
-                                </svg>
-                                View Leader Profile
-                              </a>
-                            ) : (
-                              'Not specified'
-                            )}
-                          </span>
-                        )}
-                      </dd>
-                    </div>
-                  </dl>
-                </div>
-              </div>
+              <AdditionalLeaderSection
+                leader={leader}
+                editedLeader={editedLeader}
+                isEditing={isEditing}
+                additionalCcbIndividualIdInput={additionalCcbIndividualIdInput}
+                setAdditionalCcbIndividualIdInput={setAdditionalCcbIndividualIdInput}
+                handleLeaderFieldChange={handleLeaderFieldChange}
+                handleRemoveAdditionalLeader={handleRemoveAdditionalLeader}
+                setPhoneActionModal={setPhoneActionModal}
+                openEmailLink={openEmailLink}
+              />
             )}
 
           </div>
@@ -3233,336 +1957,16 @@ export default function CircleLeaderProfilePage() {
             {isHostTeam && isTeamsToolkitEnabled() && renderTeamsToolkitAdminCard(true)}
 
             {/* Circle Leader Toolkit - Desktop Only (circle leaders only) */}
-            {!isHostTeam && <div className="hidden lg:block bg-brand-dark border border-zinc-700 rounded-xl shadow-card-glass overflow-hidden">
-              <div className="px-4 py-3 border-b border-zinc-700 flex items-center justify-between">
-                <span className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Circle Leader Toolkit</span>
-              </div>
-              <div className="p-4">
-
-                {(() => {
-                  return (
-                    <div className="space-y-2">
-                      <button
-                        type="button"
-                        onClick={handleSendMagicLink}
-                        disabled={isSendingMagicLink || !circleSummaryEnabled}
-                        className="w-full h-9 flex items-center justify-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm font-medium hover:bg-emerald-500/20 hover:text-emerald-200 transition-colors disabled:opacity-50"
-                        title="Open your texting app with a pre-filled Circle Summary sign-in link"
-                      >
-                        <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 20 20" fill="currentColor">
-                          <path d="M2.003 5.884L10 9.882l7.997-3.998A2 2 0 0016 4H4a2 2 0 00-1.997 1.884z" />
-                          <path d="M18 8.118l-8 4-8-4V14a2 2 0 002 2h12a2 2 0 002-2V8.118z" />
-                        </svg>
-                        {isSendingMagicLink ? 'Generating link…' : 'Text Circle Toolkit link'}
-                      </button>
-
-                      {leader.ccb_group_id && (
-                        <button
-                          type="button"
-                          onClick={handleOpenCircleSummaryPage}
-                          disabled={isOpeningCircleSummary || !circleSummaryEnabled}
-                          className="w-full h-9 flex items-center justify-center gap-2 rounded-lg border border-zinc-500 bg-zinc-700 text-slate-100 text-sm font-medium shadow-sm hover:bg-zinc-600 hover:border-zinc-400 transition-colors disabled:opacity-50"
-                          title="Open the leader's Circle Summary page in a new tab (auto sign-in)"
-                        >
-                          <img src="/Circles Logo V2-White.png" alt="" className="w-4 h-4 shrink-0 object-contain" />
-                          {isOpeningCircleSummary ? 'Opening…' : 'Open Toolkit'}
-                        </button>
-                      )}
-
-                      {renderCircleSummaryAccessControl()}
-                      {renderCircleToolkitOnboardingTrigger()}
-
-                      <div className="mt-3 flex items-center justify-between gap-2 rounded-lg border border-zinc-700 bg-zinc-900/30 px-3 py-2">
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <svg className={`w-4 h-4 shrink-0 ${leader.email_reminders_enabled ? 'text-emerald-400' : 'text-slate-400'}`} fill="currentColor" viewBox="0 0 20 20">
-                            <path d="M2.003 5.884L10 9.882l7.997-3.998A2 2 0 0016 4H4a2 2 0 00-1.997 1.884z" />
-                            <path d="M18 8.118l-8 4-8-4V14a2 2 0 002 2h12a2 2 0 002-2V8.118z" />
-                          </svg>
-                          <span className="text-xs font-medium text-slate-300 whitespace-nowrap">Email Reminders</span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={handleToggleEmailReminders}
-                          className={`shrink-0 min-w-[72px] text-xs px-2.5 py-1.5 rounded-md border transition-colors ${
-                            leader.email_reminders_enabled
-                              ? 'text-emerald-300 hover:text-emerald-200 bg-emerald-900/30 hover:bg-emerald-900/45 border-emerald-800/40'
-                              : 'text-slate-300 hover:text-white bg-zinc-700/30 hover:bg-zinc-700/60 border-zinc-700'
-                          }`}
-                        >
-                          {leader.email_reminders_enabled ? 'Enabled' : 'Disabled'}
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })()}
-              </div>
-            </div>}
+            {!isHostTeam && <CircleLeaderToolkitCard desktop {...circleToolkitProps} />}
 
             {/* Quick Actions - Desktop Only */}
-            <div className="hidden lg:block bg-brand-dark border border-zinc-700 rounded-xl shadow-card-glass overflow-hidden">
-              <div className="px-4 py-3 border-b border-zinc-700">
-                <span className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Quick Actions</span>
-              </div>
-              <div className="divide-y divide-zinc-700/50">
-
-                {/* Follow Up */}
-                <div>
-                  <div className="w-full flex items-center justify-between px-4 py-3 text-slate-200 text-sm">
-                    <div className="flex items-center gap-2.5">
-                      <svg className={`w-4 h-4 ${leader.follow_up_required ? 'text-orange-500' : 'text-slate-400'}`} fill="currentColor" viewBox="0 0 20 20">
-                        <path fillRule="evenodd" d={leader.follow_up_required ?
-                          "M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" :
-                          "M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z"
-                        } clipRule="evenodd" />
-                      </svg>
-                      {isUpdatingFollowUp ? 'Updating...' : 'Follow-Up'}
-                    </div>
-                    <button
-                      onClick={handleFollowUpClick}
-                      disabled={isUpdatingFollowUp}
-                      className="text-xs text-orange-300 hover:text-orange-200 bg-orange-900/30 hover:bg-orange-900/45 border border-orange-800/40 px-3 py-1.5 rounded-md transition-colors disabled:opacity-50"
-                    >
-                      {leader.follow_up_required ? 'Turn Off' : 'Turn On'}
-                    </button>
-                  </div>
-                  {leader.follow_up_required && (leader.follow_up_date || leader.follow_up_note?.trim()) && (
-                    <div className="px-4 py-3 bg-zinc-700/20 border-t border-zinc-700/50 space-y-2.5">
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          {leader.follow_up_date && (
-                            <>
-                              <div className="text-xs text-slate-300">
-                                {new Date(leader.follow_up_date + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
-                              </div>
-                              <div className={`text-xs ${
-                                getFollowUpStatus(leader.follow_up_date).isOverdue
-                                  ? 'text-red-400'
-                                  : 'text-green-400'
-                              }`}>
-                                {getFollowUpStatus(leader.follow_up_date).isOverdue && 'Overdue'}
-                                {!getFollowUpStatus(leader.follow_up_date).isOverdue && 'Scheduled'}
-                              </div>
-                            </>
-                          )}
-                        </div>
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setFollowUpDateValue(leader.follow_up_date || '');
-                            setFollowUpNoteValue(leader.follow_up_note || '');
-                            setShowFollowUpDateModal(true);
-                          }}
-                          className="btn-ghost px-3 py-1.5 rounded-lg text-xs"
-                        >
-                          Edit
-                        </button>
-                      </div>
-                      <div>
-                        {leader.follow_up_note?.trim() && (
-                          <div className="rounded-md border border-zinc-700/70 bg-brand-dark/60 px-2.5 py-2">
-                            <div className="text-[11px] uppercase tracking-wide text-slate-500">Follow-Up Note</div>
-                            <div className="mt-1 text-xs text-slate-200 whitespace-pre-wrap break-words">{leader.follow_up_note}</div>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                <button
-                  onClick={() => setShowLogConnectionModal(true)}
-                  className="w-full flex items-center px-4 py-3 text-slate-200 hover:bg-zinc-700/50 text-sm transition-colors"
-                >
-                  <div className="flex items-center gap-2.5">
-                    <svg className="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                    </svg>
-                    Log Connection
-                  </div>
-                </button>
-                
-                {!isHostTeam && (
-                  <button
-                    onClick={() => setShowConnectPersonModal(true)}
-                    className="w-full flex items-center px-4 py-3 text-slate-200 hover:bg-zinc-700/50 text-sm transition-colors"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <svg className="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" />
-                      </svg>
-                      Connect New Person
-                    </div>
-                  </button>
-                )}
-
-                {!isHostTeam && (
-                  <button
-                    onClick={() => setShowInvitePersonModal(true)}
-                    className="w-full flex items-center px-4 py-3 text-slate-200 hover:bg-zinc-700/50 text-sm transition-colors"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <svg className="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" />
-                      </svg>
-                      Invite a Person
-                    </div>
-                  </button>
-                )}
-
-                {/* Message Link */}
-                <Link
-                  href={`/circle/${leaderId}/messaging`}
-                  className="w-full flex items-center justify-between px-4 py-3 text-slate-200 hover:bg-zinc-700/50 text-sm transition-colors"
-                >
-                  <div className="flex items-center gap-2.5">
-                    <svg className="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.86 9.86 0 01-4-.83L3 20l1.17-3.5A7.96 7.96 0 013 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
-                    </svg>
-                    Message
-                  </div>
-                  <svg className="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" />
-                  </svg>
-                </Link>
-
-                {/* View Roster Link */}
-                {leader?.ccb_group_id && (
-                  <Link
-                    href={`/circle/${leaderId}/roster`}
-                    className="w-full flex items-center justify-between px-4 py-3 text-slate-200 hover:bg-zinc-700/50 text-sm transition-colors"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <svg className="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
-                      </svg>
-                      View Roster
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {rosterCount !== null && rosterCount > 0 && (
-                        <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 text-xs font-semibold bg-zinc-600 text-white rounded-full">{rosterCount}</span>
-                      )}
-                      <svg className="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" />
-                      </svg>
-                    </div>
-                  </Link>
-                )}
-              </div>
-            </div>
+            <QuickActionsCard desktop {...quickActionsProps} />
 
             {/* Leader Health Snapshot - Desktop sidebar (circle leaders only) — hidden until ready for ACPDs */}
-            {false && !isHostTeam && (() => {
-              const overallPct = latestHealth?.overall_score ?? null;
-              const max = latestHealth ? snapMax(latestHealth) : 5;
-              const numColor = overallPct == null ? 'text-white'
-                : overallPct >= 70 ? 'text-emerald-400'
-                : overallPct >= 50 ? 'text-amber-400'
-                : 'text-red-400';
-              return (
-                <div className="hidden lg:flex lg:flex-col bg-brand-dark border border-zinc-700 rounded-xl shadow-card-glass overflow-hidden">
-                  <div className="px-4 py-3 border-b border-zinc-700 flex items-center justify-between">
-                    <Link href={`/circle/${leaderId}/leadership-snapshot`} className="text-xs font-semibold uppercase tracking-wide text-slate-500 hover:text-emerald-400 transition-colors">Health Snapshot</Link>
-                    {overallPct != null && (
-                      <span className={`text-sm font-bold ${numColor}`}>
-                        {formatRating(overallPct, max)}<span className="text-xs font-normal text-slate-500">/{max}</span>
-                      </span>
-                    )}
-                  </div>
-                  {latestHealth ? (
-                    <Link href={`/circle/${leaderId}/leadership-snapshot`} className="px-4 py-3 flex items-center justify-between gap-3 hover:bg-zinc-700/40 transition-colors">
-                      <div className="min-w-0">
-                        <div className="flex items-baseline gap-1">
-                          <span className={`text-2xl font-bold leading-none ${numColor}`}>{formatRating(overallPct!, max)}</span>
-                          <span className="text-xs font-normal text-slate-500">/ {max} overall</span>
-                        </div>
-                        <div className="text-xs text-slate-500 mt-1">
-                          Last taken {new Date(latestHealth.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
-                        </div>
-                      </div>
-                      <svg className="w-4 h-4 text-slate-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" />
-                      </svg>
-                    </Link>
-                  ) : (
-                    <div className="px-4 py-3">
-                      <Link href={`/circle/${leaderId}/leadership-snapshot`} className="text-xs text-emerald-400 hover:text-emerald-300 flex items-center gap-1 transition-colors">
-                        No snapshot yet — view page
-                        <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" />
-                        </svg>
-                      </Link>
-                    </div>
-                  )}
-                </div>
-              );
-            })()}
+            {false && !isHostTeam && <HealthSnapshotSidebarCard leaderId={leaderId} latestHealth={latestHealth} />}
 
             {/* Scorecard Summary - Desktop sidebar (circle leaders only) — hidden until ready for ACPDs */}
-            {false && !isHostTeam && (() => {
-              const scores = scorecardSummary;
-              const dims = [
-                { key: 'reach',    label: 'Reach',    value: scores?.reach,    color: 'text-blue-400',   bg: 'bg-blue-500/15',   dot: 'bg-blue-400' },
-                { key: 'connect',  label: 'Connect',  value: scores?.connect,  color: 'text-green-400',  bg: 'bg-green-500/15',  dot: 'bg-green-400' },
-                { key: 'disciple', label: 'Disciple', value: scores?.disciple, color: 'text-violet-400', bg: 'bg-violet-500/15', dot: 'bg-violet-400' },
-                { key: 'develop',  label: 'Develop',  value: scores?.develop,  color: 'text-orange-400', bg: 'bg-orange-500/15', dot: 'bg-orange-400' },
-              ];
-              return (
-                <div className="hidden lg:flex lg:flex-col flex-1 bg-brand-dark border border-zinc-700 rounded-xl shadow-card-glass overflow-hidden">
-                  <div className="px-4 py-3 border-b border-zinc-700 flex items-center justify-between">
-                    <Link href={`/circle/${leaderId}/scorecard`} className="text-xs font-semibold uppercase tracking-wide text-slate-500 hover:text-blue-400 transition-colors">Scorecard</Link>
-                    {scores?.average != null && (
-                      <span className="text-sm font-bold text-white">
-                        {scores.average}<span className="text-xs font-normal text-slate-500">/5</span>
-                      </span>
-                    )}
-                  </div>
-                  {scores != null ? (
-                    <>
-                      <div className="flex-1 flex flex-col divide-y divide-zinc-700/60">
-                        {dims.map(d => (
-                          <Link
-                            key={d.key}
-                            href={`/circle/${leaderId}/scorecard?dimension=${d.key}`}
-                            className={`flex-1 flex items-center justify-between px-4 gap-3 ${d.bg} hover:brightness-110 transition-all cursor-pointer`}
-                          >
-                            <span className={`text-sm font-semibold ${d.color} w-16 shrink-0`}>{d.label}</span>
-                            <div className="flex gap-1.5 flex-1 justify-center">
-                              {[1,2,3,4,5].map(i => (
-                                <div key={i} className={`w-2.5 h-2.5 rounded-full transition-colors ${i <= (d.value ?? 0) ? d.dot : 'bg-zinc-600/60'}`} />
-                              ))}
-                            </div>
-                            <span className="text-base font-bold text-white w-8 text-right shrink-0">{d.value}<span className="text-xs font-normal text-slate-500">/5</span></span>
-                          </Link>
-                        ))}
-                      </div>
-                      <div className="px-4 py-2.5 border-t border-zinc-700">
-                        <Link
-                          href={`/circle/${leaderId}/scorecard`}
-                          className="text-xs text-slate-500 hover:text-blue-400 flex items-center gap-1 transition-colors"
-                        >
-                          View full scorecard
-                          <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" />
-                          </svg>
-                        </Link>
-                      </div>
-                    </>
-                  ) : (
-                    <div className="px-4 py-3">
-                      <Link
-                        href={`/circle/${leaderId}/scorecard`}
-                        className="text-xs text-blue-400 hover:text-blue-300 flex items-center gap-1 transition-colors"
-                      >
-                        View scorecard
-                        <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" />
-                        </svg>
-                      </Link>
-                    </div>
-                  )}
-                </div>
-              );
-            })()}
+            {false && !isHostTeam && <ScorecardSidebarCard leaderId={leaderId} scorecardSummary={scorecardSummary} />}
           </div>
         </div>
 
@@ -3610,149 +2014,20 @@ export default function CircleLeaderProfilePage() {
         </div>
 
         {/* Leader Health Snapshot - Mobile (circle leaders only) — hidden until ready for ACPDs */}
-        {false && !isHostTeam && (() => {
-          const overallPct = latestHealth?.overall_score ?? null;
-          const max = latestHealth ? snapMax(latestHealth) : 5;
-          const numColor = overallPct == null ? 'text-white'
-            : overallPct >= 70 ? 'text-emerald-400'
-            : overallPct >= 50 ? 'text-amber-400'
-            : 'text-red-400';
-          return (
-            <div className="lg:hidden max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 mt-6">
-              <div className="bg-brand-dark border border-zinc-700 rounded-xl shadow-card-glass overflow-hidden">
-                <div className="px-4 py-3 border-b border-zinc-700 flex items-center justify-between">
-                  <Link href={`/circle/${leaderId}/leadership-snapshot`} className="text-xs font-semibold uppercase tracking-wide text-slate-500 hover:text-emerald-400 transition-colors">Health Snapshot</Link>
-                  {overallPct != null && (
-                    <span className={`text-sm font-bold ${numColor}`}>
-                      {formatRating(overallPct, max)}<span className="text-xs font-normal text-slate-500">/{max}</span>
-                    </span>
-                  )}
-                </div>
-                {latestHealth ? (
-                  <Link href={`/circle/${leaderId}/leadership-snapshot`} className="flex items-center justify-between px-4 py-3 hover:bg-zinc-700/40 transition-colors">
-                    <div className="min-w-0">
-                      <div className="flex items-baseline gap-1">
-                        <span className={`text-2xl font-bold leading-none ${numColor}`}>{formatRating(overallPct!, max)}</span>
-                        <span className="text-xs font-normal text-slate-500">/ {max} overall</span>
-                      </div>
-                      <div className="text-xs text-slate-500 mt-1">
-                        Last taken {new Date(latestHealth.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
-                      </div>
-                    </div>
-                    <svg className="w-4 h-4 text-slate-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" />
-                    </svg>
-                  </Link>
-                ) : (
-                  <Link href={`/circle/${leaderId}/leadership-snapshot`} className="flex items-center justify-between px-4 py-3 hover:bg-zinc-700/50 transition-colors">
-                    <span className="text-sm text-slate-400">No snapshot yet — tap to view</span>
-                    <svg className="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" />
-                    </svg>
-                  </Link>
-                )}
-              </div>
-            </div>
-          );
-        })()}
+        {false && !isHostTeam && <HealthSnapshotMobileCard leaderId={leaderId} latestHealth={latestHealth} />}
 
         {/* Scorecard Summary - Mobile (bottom of page, circle leaders only) — hidden until ready for ACPDs */}
-        {false && !isHostTeam && (() => {
-          const scores = scorecardSummary;
-          const dims = [
-            { key: 'reach',    label: 'Reach',    value: scores?.reach,    color: 'text-blue-400',   dot: 'bg-blue-400' },
-            { key: 'connect',  label: 'Connect',  value: scores?.connect,  color: 'text-green-400',  dot: 'bg-green-400' },
-            { key: 'disciple', label: 'Disciple', value: scores?.disciple, color: 'text-violet-400', dot: 'bg-violet-400' },
-            { key: 'develop',  label: 'Develop',  value: scores?.develop,  color: 'text-orange-400', dot: 'bg-orange-400' },
-          ];
-          return (
-            <div className="lg:hidden max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 mt-6 pb-28">
-            <div className="bg-brand-dark border border-zinc-700 rounded-xl shadow-card-glass overflow-hidden">
-              <div className="px-4 py-3 border-b border-zinc-700 flex items-center justify-between">
-                <Link href={`/circle/${leaderId}/scorecard`} className="text-xs font-semibold uppercase tracking-wide text-slate-500 hover:text-blue-400 transition-colors">Scorecard</Link>
-                {scores?.average != null && (
-                  <span className="text-sm font-bold text-white">
-                    {scores.average}<span className="text-xs font-normal text-slate-500">/5</span>
-                  </span>
-                )}
-              </div>
-              {scores != null ? (
-                <div className="divide-y divide-zinc-700/60">
-                  {dims.map(d => (
-                    <Link
-                      key={d.key}
-                      href={`/circle/${leaderId}/scorecard?dimension=${d.key}`}
-                      className="flex items-center justify-between px-4 py-2.5 hover:bg-zinc-700/40 transition-colors"
-                    >
-                      <span className={`text-sm font-semibold ${d.color} w-16 shrink-0`}>{d.label}</span>
-                      <div className="flex gap-1.5 flex-1 justify-center">
-                        {[1,2,3,4,5].map(i => (
-                          <div key={i} className={`w-2.5 h-2.5 rounded-full ${i <= (d.value ?? 0) ? d.dot : 'bg-zinc-600/60'}`} />
-                        ))}
-                      </div>
-                      <span className="text-base font-bold text-white w-8 text-right shrink-0">{d.value}<span className="text-xs font-normal text-slate-500">/5</span></span>
-                    </Link>
-                  ))}
-                </div>
-              ) : (
-                <Link href={`/circle/${leaderId}/scorecard`} className="flex items-center justify-between px-4 py-3 hover:bg-zinc-700/50 transition-colors">
-                  <span className="text-sm text-slate-400">No scores yet — tap to add</span>
-                  <svg className="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" />
-                  </svg>
-                </Link>
-              )}
-            </div>
-            </div>
-          );
-        })()}
+        {false && !isHostTeam && <ScorecardMobileCard leaderId={leaderId} scorecardSummary={scorecardSummary} />}
         </div>
 
       {/* Call or Text modal */}
       {phoneActionModal && (
-        <div
-          className="fixed inset-0 z-[10001] flex items-end sm:items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
-          onClick={() => setPhoneActionModal(null)}
-        >
-          <div
-            className="w-full sm:max-w-sm bg-brand-dark border border-zinc-700 rounded-2xl shadow-2xl overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-5 pt-5 pb-3">
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-400 mb-1">Contact</p>
-              <p className="text-base font-semibold text-white">{phoneActionModal.name}</p>
-              <p className="text-sm text-slate-400 mt-0.5">{phoneActionModal.phone}</p>
-            </div>
-            <div className="px-3 pb-3 space-y-2">
-              <button
-                onClick={() => { callNumber(phoneActionModal.phone); setPhoneActionModal(null); }}
-                className="w-full flex items-center gap-3 px-4 py-3 bg-zinc-700 hover:bg-zinc-600 text-white rounded-xl transition-colors text-sm font-medium"
-              >
-                <svg className="w-5 h-5 text-green-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" />
-                </svg>
-                Call
-              </button>
-              <button
-                onClick={() => { textNumber(phoneActionModal.phone, phoneActionModal.name); setPhoneActionModal(null); }}
-                className="w-full flex items-center gap-3 px-4 py-3 bg-zinc-700 hover:bg-zinc-600 text-white rounded-xl transition-colors text-sm font-medium"
-              >
-                <svg className="w-5 h-5 text-vc-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
-                </svg>
-                Text
-              </button>
-            </div>
-            <div className="px-3 pb-4">
-              <button
-                onClick={() => setPhoneActionModal(null)}
-                className="w-full py-2.5 text-slate-400 hover:text-white text-sm font-medium rounded-xl hover:bg-zinc-700 transition-colors"
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        </div>
+        <PhoneActionModal
+          phoneActionModal={phoneActionModal}
+          setPhoneActionModal={setPhoneActionModal}
+          callNumber={callNumber}
+          textNumber={textNumber}
+        />
       )}
 
       {/* Alert Modal */}
@@ -3888,84 +2163,19 @@ export default function CircleLeaderProfilePage() {
 
       {/* Follow-Up Date Picker Modal */}
       {showFollowUpDateModal && (
-        <div 
-          className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[99999] flex items-center justify-center p-4"
-          onClick={() => setShowFollowUpDateModal(false)}
-        >
-          <div 
-            className="w-full max-w-sm bg-white dark:bg-gray-800 rounded-xl shadow-2xl border border-gray-200/20 dark:border-gray-700/50"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="p-5">
-              <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-1">
-                {leader?.follow_up_required ? 'Edit Follow-Up' : 'Set Follow-Up'}
-              </h3>
-              <p className="text-sm text-slate-500 mb-4">
-                {leader?.follow_up_required 
-                  ? `Update the follow-up details for ${leader?.name || 'this leader'}.`
-                  : `Select a follow-up date for ${leader?.name || 'this leader'}. A todo will be added to your list.`
-                }
-              </p>
-              <div className="mb-4">
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                  Follow-up Date
-                </label>
-                <input
-                  type="date"
-                  value={followUpDateValue}
-                  onChange={(e) => setFollowUpDateValue(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-vc-500"
-                  autoFocus
-                />
-              </div>
-              <div className="mb-4">
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                  Time <span className="text-xs text-slate-400">(optional)</span>
-                </label>
-                <select
-                  value={followUpTimeValue}
-                  onChange={(e) => setFollowUpTimeValue(e.target.value)}
-                  disabled={!followUpDateValue}
-                  className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-vc-500 disabled:opacity-50"
-                >
-                  <option value="">No time</option>
-                  {TIME_OPTIONS_15_MIN.map(option => (
-                    <option key={option.value} value={option.value}>{option.label}</option>
-                  ))}
-                </select>
-              </div>
-              <div className="mb-4">
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                  Follow-up Note
-                </label>
-                <textarea
-                  value={followUpNoteValue}
-                  onChange={(e) => setFollowUpNoteValue(e.target.value)}
-                  rows={3}
-                  maxLength={500}
-                  placeholder="Add context for this follow-up..."
-                  className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-vc-500"
-                />
-                <div className="mt-1 text-xs text-slate-500">{followUpNoteValue.length}/500</div>
-              </div>
-              <div className="flex gap-3">
-                <button
-                  onClick={() => setShowFollowUpDateModal(false)}
-                  className="flex-1 px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-600 hover:bg-gray-200 dark:hover:bg-gray-500 rounded-lg transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={leader?.follow_up_required ? () => { handleFollowUpDetailsChange(followUpDateValue, followUpNoteValue, followUpTimeValue || undefined); } : handleFollowUpSave}
-                  disabled={!followUpDateValue || isUpdatingFollowUp}
-                  className="btn-success flex-1 px-4 py-2 rounded-lg text-sm"
-                >
-                  {isUpdatingFollowUp ? 'Saving...' : 'Save'}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
+        <FollowUpDateModal
+          leader={leader}
+          followUpDateValue={followUpDateValue}
+          setFollowUpDateValue={setFollowUpDateValue}
+          followUpTimeValue={followUpTimeValue}
+          setFollowUpTimeValue={setFollowUpTimeValue}
+          followUpNoteValue={followUpNoteValue}
+          setFollowUpNoteValue={setFollowUpNoteValue}
+          isUpdatingFollowUp={isUpdatingFollowUp}
+          setShowFollowUpDateModal={setShowFollowUpDateModal}
+          handleFollowUpSave={handleFollowUpSave}
+          handleFollowUpDetailsChange={handleFollowUpDetailsChange}
+        />
       )}
 
       {/* Clear Follow-Up Confirmation Modal */}
