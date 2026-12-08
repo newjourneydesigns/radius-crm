@@ -7,11 +7,12 @@ import TeamRosterList from './TeamRosterList';
 
 export const dynamic = 'force-dynamic';
 
-export default async function TeamRosterPage({
-  params,
-}: {
-  params: { categoryId: string };
-}) {
+export default async function TeamRosterPage(
+  props: {
+    params: Promise<{ categoryId: string }>;
+  }
+) {
+  const params = await props.params;
   const leader = await getSessionLeader();
   if (!leader) redirect('/teams-toolkit/');
 

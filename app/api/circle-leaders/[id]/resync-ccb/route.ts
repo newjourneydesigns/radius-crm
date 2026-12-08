@@ -25,10 +25,8 @@ function getServiceSupabase() {
 // group name, and linked event IDs — the same enrichment the importer does.
 // The snapshot + diff logic lives in lib/ccb/circle-sync.ts, shared with the
 // Mass Update bulk sync.
-export async function POST(
-  request: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function POST(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     const { isAdmin, error: authErr } = await verifyAdminAccessDemo(request);
     if (!isAdmin) {

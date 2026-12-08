@@ -131,7 +131,7 @@ const defaultFilterState: FilterState = { campus: [], circleType: [], day: [], a
 
 // ── Page Component ─────────────────────────────────────────────
 
-function parseFiltersFromParams(params: URLSearchParams): FilterState {
+function parseFiltersFromParams(params: Pick<URLSearchParams, 'get' | 'getAll'>): FilterState {
   const campus = params.getAll('campus').filter(Boolean);
   const circleType = params.getAll('circleType').filter(Boolean);
   const day = params.getAll('day').filter(Boolean);
@@ -142,7 +142,7 @@ function parseFiltersFromParams(params: URLSearchParams): FilterState {
   return { campus, circleType, day, acpd, time, months };
 }
 
-function hasUrlFilterParams(params: URLSearchParams): boolean {
+function hasUrlFilterParams(params: Pick<URLSearchParams, 'get' | 'getAll'>): boolean {
   return (
     params.getAll('campus').filter(Boolean).length > 0 ||
     params.getAll('circleType').filter(Boolean).length > 0 ||
@@ -191,7 +191,7 @@ function filtersToParams(filters: FilterState): URLSearchParams {
 function CircleDashboardContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const pathname = usePathname();
+  const pathname = usePathname() ?? '/circle-dashboard';
 
   const [data, setData] = useState<DashboardData | null>(null);
   const [refData, setRefData] = useState<ReferenceData | null>(null);
@@ -199,7 +199,7 @@ function CircleDashboardContent() {
   const [error, setError] = useState<string | null>(null);
   const [filters, setFilters] = useState<FilterState>(() => {
     // URL params take priority; otherwise fall back to localStorage
-    if (hasUrlFilterParams(searchParams)) {
+    if (searchParams && hasUrlFilterParams(searchParams)) {
       return parseFiltersFromParams(searchParams);
     }
     return loadFiltersFromStorage() || defaultFilterState;

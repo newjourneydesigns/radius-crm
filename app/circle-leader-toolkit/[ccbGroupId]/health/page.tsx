@@ -47,7 +47,7 @@ function snapMax(snap: LeadershipSnapshot): number {
 // below back to the default export, and uncomment the Health tab in CircleTabs.tsx.
 export default function CircleSummaryHealthPage() {
   const params = useParams();
-  redirect(`/circle-leader-toolkit/${params.ccbGroupId}/events`);
+  redirect(`/circle-leader-toolkit/${params?.ccbGroupId}/events`);
 }
 
 function CircleSummaryHealthPageImpl() {

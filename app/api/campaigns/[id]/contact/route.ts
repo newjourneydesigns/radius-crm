@@ -18,7 +18,8 @@ async function requireAdmin(req: NextRequest) {
 // POST /api/campaigns/[id]/contact
 // Body: { person_ids: string[], note?: string }
 // Marks selected people as contacted and updates campaign counts.
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const auth = await requireAdmin(req);
   if (auth.response) return auth.response;
 

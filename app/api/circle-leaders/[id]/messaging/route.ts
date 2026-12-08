@@ -53,7 +53,8 @@ function isLeaderTargeted(message: { target_type?: string | null; target_value?:
   return message.target_type === 'leader' && parseLeaderTargetIds(message.target_value || '').includes(leaderId);
 }
 
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const auth = await requireRadiusUser(req);
   if (auth.response) return auth.response;
 
@@ -146,7 +147,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   return NextResponse.json({ conversation, scheduled, templates: templates || [], stats });
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const auth = await requireRadiusUser(req);
   if (auth.response) return auth.response;
 
@@ -213,7 +215,8 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   }
 }
 
-export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
+export async function PATCH(req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const auth = await requireRadiusUser(req);
   if (auth.response) return auth.response;
 

@@ -24,7 +24,8 @@ async function requireAdmin(req: NextRequest) {
 // in_group + left_group, promotes to submitted, optionally re-attributes their
 // source group, and recomputes counts. The sticky-invite logic in reconcile
 // keeps the decision from then on.
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const auth = await requireAdmin(req);
   if (auth.response) return auth.response;
 

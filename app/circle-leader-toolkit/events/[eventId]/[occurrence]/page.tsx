@@ -13,8 +13,8 @@ import { useParams, useRouter } from 'next/navigation';
 export default function CircleSummaryEventDetailRedirect() {
   const router = useRouter();
   const params = useParams<{ eventId: string; occurrence: string }>();
-  const eventId = params.eventId;
-  const occurrence = params.occurrence;
+  const eventId = params?.eventId;
+  const occurrence = params?.occurrence;
 
   useEffect(() => {
     let cancelled = false;

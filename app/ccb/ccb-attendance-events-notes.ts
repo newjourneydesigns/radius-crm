@@ -24,7 +24,8 @@
 
 import axios, { AxiosRequestConfig } from "axios";
 import { XMLParser } from "fast-xml-parser";
-import * as yargs from "yargs";
+import yargs from "yargs";
+import { hideBin } from "yargs/helpers";
 import * as dotenv from "dotenv";
 import { DateTime, Interval } from "luxon";
 
@@ -67,7 +68,7 @@ type AttendanceSummary = {
 
 // ---- CLI ----
 
-const argv = yargs
+const argv = yargs(hideBin(process.argv))
   .option("group", { type: "string", demandOption: true, describe: "CCB Group ID" })
   .option("start", { type: "string", demandOption: true, describe: "Start date (YYYY-MM-DD)" })
   .option("end", { type: "string", demandOption: true, describe: "End date (YYYY-MM-DD)" })

@@ -715,7 +715,7 @@ export function useProjectBoard() {
 
   // ── Create next occurrence for repeating card ─────────────
   const createNextRepeatCard = useCallback(async (card: BoardCard, firstColumnId: string) => {
-    const rule = card.repeat_rule as Exclude<TodoRepeatRule, 'none'> | undefined;
+    const rule = card.repeat_rule as TodoRepeatRule | undefined;
     if (!rule || rule === 'none') return null;
 
     const baseDate = card.due_date || card.start_date;
@@ -1356,7 +1356,7 @@ export function useProjectBoard() {
   const addLabel = useCallback(async (boardId: string, name: string, color: string) => {
     setError(null);
     const tempId = `temp-${Date.now()}`;
-    const optimistic: BoardLabel = { id: tempId, board_id: boardId, name, color, created_at: new Date().toISOString() };
+    const optimistic: BoardLabel = { id: tempId, board_id: boardId, name, color };
     setBoard(prev => prev ? { ...prev, labels: [...prev.labels, optimistic] } : prev);
     try {
       const { data, error: err } = await supabase

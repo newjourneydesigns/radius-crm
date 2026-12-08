@@ -1424,7 +1424,7 @@ function BoardPage() {
   const [listActionsColId, setListActionsColId] = useState<string | null>(null);
   const [showMobileFilters, setShowMobileFilters] = useState(false);
   const noteRef = useRef<HTMLDivElement>(null);
-  const noteSaveTimer = useRef<ReturnType<typeof setTimeout>>();
+  const noteSaveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const newCardRef = useRef<HTMLInputElement>(null);
   const newColRef = useRef<HTMLInputElement>(null);

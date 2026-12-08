@@ -370,7 +370,7 @@ export async function POST(request: NextRequest) {
     const today = getTodayCST();
     const dayOfWeek = getDayOfWeekCST();
     const systemPrompt = buildSystemPrompt({
-      userName,
+      userName: userName?.trim() || 'Team member',
       userRole,
       userCampus,
       todayDate: today,
@@ -483,7 +483,7 @@ async function handleGeminiConversation(
   rateLimited?: boolean;
 }> {
   const tools = getGeminiToolDeclarations();
-  let contents = toGeminiContents(history);
+  const contents = toGeminiContents(history);
   let actionLabel: string | undefined;
   let navigateTo: string | undefined;
 
@@ -577,7 +577,7 @@ async function handleOpenAIConversation(
 }> {
   // Reuses Groq tool declarations (same OpenAI-compatible format)
   const tools = getGroqToolDeclarations();
-  let messages = toGroqMessages(history);
+  const messages = toGroqMessages(history);
   let actionLabel: string | undefined;
   let navigateTo: string | undefined;
 

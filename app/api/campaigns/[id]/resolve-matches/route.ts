@@ -20,7 +20,8 @@ async function requireAdmin(req: NextRequest) {
 // Body: { personIds: string[], resolution: 'confirmed' | 'rejected' }
 // Confirm a fuzzy needs_review match (-> submitted) or reject it (-> missing),
 // persisting the decision so reconcile keeps honoring it. Recomputes counts.
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const auth = await requireAdmin(req);
   if (auth.response) return auth.response;
 

@@ -9,7 +9,8 @@ const VALID_STATUSES = ['expected', 'submitted', 'missing', 'submitted_not_in_gr
 
 // GET /api/campaigns/[id]/people
 // ?status=missing|submitted|... (optional filter)
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const user = await getUserFromAuthHeader(req);
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
@@ -60,7 +61,8 @@ async function requireAdmin(req: NextRequest) {
 
 // POST /api/campaigns/[id]/people
 // Manually add a CCB individual to the campaign's expected list.
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const auth = await requireAdmin(req);
   if (auth.response) return auth.response;
 
@@ -135,7 +137,8 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
 // DELETE /api/campaigns/[id]/people?person_id=uuid
 // Remove a manually-added individual from the campaign.
-export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
+export async function DELETE(req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const auth = await requireAdmin(req);
   if (auth.response) return auth.response;
 

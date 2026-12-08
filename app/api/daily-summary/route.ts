@@ -317,8 +317,8 @@ async function buildDigestForUser(
   // 9. Board cards due today or overdue (owned boards + assigned cards)
   // Use a two-step approach: first get board/column IDs, then query cards by column
   let allCards: CardDigestItem[] = [];
-  let colMap = new Map<string, { title: string; board_id: string }>();
-  let boardMap = new Map<string, string>();
+  const colMap = new Map<string, { title: string; board_id: string }>();
+  const boardMap = new Map<string, string>();
   const isCardOnActiveBoard = (c: any) => {
     const col = colMap.get(c.column_id);
     return Boolean(col && boardMap.has(col.board_id));
@@ -407,7 +407,7 @@ async function buildDigestForUser(
 
     // Fetch assignee names for all cards
     const cardIds = Array.from(cardDedupe.keys());
-    let assigneeMap: Record<string, string[]> = {};
+    const assigneeMap: Record<string, string[]> = {};
     if (cardIds.length > 0) {
       const { data: assignments } = await supabase
         .from('card_assignments')
@@ -500,7 +500,7 @@ async function buildDigestForUser(
 
       // Fetch card info for these checklists
       const clCardIds = Array.from(new Set((checklists || []).map(cl => cl.card_id)));
-      let cardInfoMap = new Map<string, { title: string; column_id: string }>();
+      const cardInfoMap = new Map<string, { title: string; column_id: string }>();
       if (clCardIds.length > 0) {
         const { data: cardInfos } = await supabase
           .from('board_cards')

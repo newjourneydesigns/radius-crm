@@ -221,7 +221,7 @@ export default function ImportTeamPage() {
     try {
       const { data: sessionData } = await supabase.auth.getSession();
       const token = sessionData?.session?.access_token;
-      const authHeader = token ? { Authorization: `Bearer ${token}` } : {};
+      const authHeader: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
 
       // Step 1: create the leader
       const res = await fetch('/api/circle-leaders', {
