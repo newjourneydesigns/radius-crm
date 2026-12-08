@@ -10,7 +10,7 @@
   ignore = "[ -n \"$CACHED_COMMIT_REF\" ] && [ \"$CACHED_COMMIT_REF\" != \"$COMMIT_REF\" ] && git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- ':(exclude)docs/' ':(exclude)supabase/'"
 
 [build.environment]
-  NODE_VERSION = "20.19.0"
+  NODE_VERSION = "22"
   NPM_FLAGS = "--production=false"
 
 # Next.js runtime

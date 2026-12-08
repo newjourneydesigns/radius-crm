@@ -50,7 +50,7 @@ function LoginContent() {
   }, [cooldown]);
 
   const redirectTo = useMemo(() => {
-    const raw = searchParams.get('redirectTo') || '/event-summary-tracker';
+    const raw = searchParams?.get('redirectTo') || '/event-summary-tracker';
     if (!raw.startsWith('/')) return '/event-summary-tracker';
     if (raw.startsWith('//')) return '/event-summary-tracker';
     if (raw.startsWith('/login')) return '/event-summary-tracker';
@@ -59,7 +59,7 @@ function LoginContent() {
   }, [searchParams]);
 
   const urlError = useMemo(() => {
-    const key = searchParams.get('error') || '';
+    const key = searchParams?.get('error') || '';
     return ERROR_MESSAGES[key] || (key ? 'Sign-in error. Please try again.' : '');
   }, [searchParams]);
 

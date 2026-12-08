@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef, type ReactElement } from 'react';
 import { useParams } from 'next/navigation';
 import { supabase, type Note, type NoteTemplate } from '../../../../lib/supabase';
 import { useNoteTemplates } from '../../../../hooks/useNoteTemplates';
@@ -23,10 +23,10 @@ const stripHtml = (html: string): string =>
 const isHtmlContent = (content: string): boolean =>
   Boolean(content) && /<[a-z][\s\S]*?>/i.test(content);
 
-const linkifyText = (text: string): (string | JSX.Element)[] => {
+const linkifyText = (text: string): (string | ReactElement)[] => {
   if (!text) return [text];
   const pattern = /\[([^\]]+)\]\((https?:\/\/[^)]+|mailto:[^)]+)\)|https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)'"]/g;
-  const elements: (string | JSX.Element)[] = [];
+  const elements: (string | ReactElement)[] = [];
   let lastIndex = 0;
   let match;
   let i = 0;
@@ -222,7 +222,7 @@ export default function CircleLeaderNotesPage() {
 
   const handleEditNote = (note: Note) => {
     setEditingNoteId(note.id);
-    setEditingNoteContent(note.content);
+    setEditingNoteContent((note.content ?? ''));
   };
 
   const handleSaveEditedNote = async () => {
@@ -286,7 +286,7 @@ export default function CircleLeaderNotesPage() {
     if (!templateName?.trim()) return;
     setIsSavingAsTemplate(note.id);
     try {
-      await saveTemplate(templateName.trim(), note.content);
+      await saveTemplate(templateName.trim(), (note.content ?? ''));
       setShowAlert({ isOpen: true, type: 'success', title: 'Template Saved', message: `Note saved as template "${templateName.trim()}"` });
     } catch (error: any) {
       setShowAlert({ isOpen: true, type: 'error', title: 'Save Failed', message: error.message || 'Failed to save note as template' });
@@ -424,7 +424,7 @@ export default function CircleLeaderNotesPage() {
                       meetingFrequency={leader.frequency ?? undefined}
                       latestScores={latestBig4Scores}
                       recentNotes={notes.slice(0, 10).map(n => ({
-                        content: n.content,
+                        content: n.content ?? '',
                         created_at: n.created_at,
                         author: n.users?.name,
                       }))}
@@ -611,7 +611,7 @@ export default function CircleLeaderNotesPage() {
                                         <span className="px-3 py-1.5 text-xs font-medium rounded-md border border-sky-500/40 text-sky-400 bg-sky-500/10">Copied ✓</span>
                                       ) : (
                                         <button
-                                          onClick={() => handleCopyForCCB(note.id, note.content)}
+                                          onClick={() => handleCopyForCCB(note.id, (note.content ?? ''))}
                                           disabled={editingNoteId !== null || isDeletingNote}
                                           className="px-3 py-1.5 text-xs font-medium rounded-md border border-zinc-600 text-slate-300 hover:border-sky-500/60 hover:text-sky-400 hover:bg-sky-500/10 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                                         >
@@ -635,30 +635,30 @@ export default function CircleLeaderNotesPage() {
                                       </button>
                                     )}
                                   </div>
-                                  {isHtmlContent(note.content) ? (
+                                  {isHtmlContent((note.content ?? '')) ? (
                                     <>
-                                      <div className="rte-display text-gray-900 dark:text-white text-base leading-relaxed" dangerouslySetInnerHTML={{ __html: note.content }} />
-                                      {renderContactActions(extractTextContacts(note.content))}
+                                      <div className="rte-display text-gray-900 dark:text-white text-base leading-relaxed" dangerouslySetInnerHTML={{ __html: (note.content ?? '') }} />
+                                      {renderContactActions(extractTextContacts((note.content ?? '')))}
                                     </>
                                   ) : (
                                     <>
-                                      <div className="text-gray-900 dark:text-white whitespace-pre-wrap text-base leading-relaxed">{linkifyText(note.content)}</div>
-                                      {renderContactActions(extractTextContacts(note.content))}
+                                      <div className="text-gray-900 dark:text-white whitespace-pre-wrap text-base leading-relaxed">{linkifyText((note.content ?? ''))}</div>
+                                      {renderContactActions(extractTextContacts((note.content ?? '')))}
                                     </>
                                   )}
                                 </div>
 
                                 {/* Desktop layout */}
                                 <div className="hidden sm:block">
-                                  {isHtmlContent(note.content) ? (
+                                  {isHtmlContent((note.content ?? '')) ? (
                                     <>
-                                      <div className="rte-display text-gray-900 dark:text-white text-base leading-relaxed mb-4" dangerouslySetInnerHTML={{ __html: note.content }} />
-                                      {renderContactActions(extractTextContacts(note.content))}
+                                      <div className="rte-display text-gray-900 dark:text-white text-base leading-relaxed mb-4" dangerouslySetInnerHTML={{ __html: (note.content ?? '') }} />
+                                      {renderContactActions(extractTextContacts((note.content ?? '')))}
                                     </>
                                   ) : (
                                     <>
-                                      <div className="text-gray-900 dark:text-white whitespace-pre-wrap text-base leading-relaxed mb-4">{linkifyText(note.content)}</div>
-                                      {renderContactActions(extractTextContacts(note.content))}
+                                      <div className="text-gray-900 dark:text-white whitespace-pre-wrap text-base leading-relaxed mb-4">{linkifyText((note.content ?? ''))}</div>
+                                      {renderContactActions(extractTextContacts((note.content ?? '')))}
                                     </>
                                   )}
                                   <div className="flex flex-row items-center gap-4 text-sm text-slate-500">
@@ -693,7 +693,7 @@ export default function CircleLeaderNotesPage() {
                                         <span className="px-3 py-1.5 text-xs font-medium rounded-md border border-sky-500/40 text-sky-400 bg-sky-500/10">Copied ✓</span>
                                       ) : (
                                         <button
-                                          onClick={() => handleCopyForCCB(note.id, note.content)}
+                                          onClick={() => handleCopyForCCB(note.id, (note.content ?? ''))}
                                           disabled={editingNoteId !== null || isDeletingNote}
                                           className="px-3 py-1.5 text-xs font-medium rounded-md border border-zinc-600 text-slate-300 hover:border-sky-500/60 hover:text-sky-400 hover:bg-sky-500/10 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                                         >

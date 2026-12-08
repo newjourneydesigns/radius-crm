@@ -91,7 +91,7 @@ if curl -s http://localhost:3000 > /dev/null 2>&1; then
     echo ""
     
     # Run the test
-    node test-email.js
+    node scripts/test-email.js
     
 else
     echo "❌ Dev server is NOT running"

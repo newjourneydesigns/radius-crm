@@ -12,10 +12,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - run: npm ci --ignore-scripts
       - name: Tests
         run: npm test
-      - name: No new TypeScript errors
-        run: scripts/check-type-baseline.sh
+      - name: Type check
+        run: npm run typecheck
+      - name: Lint
+        run: npm run lint

@@ -44,11 +44,12 @@ function resolveWeek(weekParam?: string) {
   return { monday, sunday, isCurrentWeek: monday.hasSame(thisMonday, 'day'), thisMonday };
 }
 
-export default async function TeamSchedulePage({
-  searchParams,
-}: {
-  searchParams?: { week?: string };
-}) {
+export default async function TeamSchedulePage(
+  props: {
+    searchParams?: Promise<{ week?: string }>;
+  }
+) {
+  const searchParams = await props.searchParams;
   const leader = await getSessionLeader();
   if (!leader) redirect('/teams-toolkit/');
 

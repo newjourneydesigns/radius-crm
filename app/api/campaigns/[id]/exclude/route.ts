@@ -21,7 +21,8 @@ async function requireAdmin(req: NextRequest) {
 // Off-board people (excluded=true → reconcile_status 'excluded') so they drop out
 // of the unsubmitted pool and the completion percentage, or restore them back to
 // the unsubmitted pool (excluded=false → 'missing'). Recomputes campaign counts.
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const auth = await requireAdmin(req);
   if (auth.response) return auth.response;
 

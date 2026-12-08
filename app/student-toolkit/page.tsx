@@ -16,15 +16,16 @@ const REASONS: Record<string, string> = {
     'Your Student Toolkit access is turned off. Ask your student pastor to turn it back on.',
 };
 
-export default async function StudentToolkitSignInPage({
-  searchParams,
-}: {
-  searchParams?: { reason?: string };
-}) {
+export default async function StudentToolkitSignInPage(
+  props: {
+    searchParams?: Promise<{ reason?: string }>;
+  }
+) {
+  const searchParams = await props.searchParams;
   // On the dedicated student host the middleware serves the toolkit at the
   // root, so leader paths drop the /student-toolkit prefix — sending the full
   // path there would cost a 308 on the way in.
-  const hostname = (headers().get('host') || '').split(':')[0];
+  const hostname = ((await headers()).get('host') || '').split(':')[0];
   const cleanHost = isStudentToolkitHostName(hostname);
 
   // Server-side auth check: a signed-in student leader skips straight to their

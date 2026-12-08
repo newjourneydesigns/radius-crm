@@ -116,7 +116,7 @@ function CalendarPage() {
   const [month, setMonth] = useState(() => today.getMonth());
 
   // Pre-filter from ?board= query param
-  const initialBoardId = searchParams.get('board');
+  const initialBoardId = searchParams?.get('board');
 
   // Filters
   const [search, setSearch] = useState('');

@@ -13,11 +13,12 @@ export const dynamic = 'force-dynamic';
 // load with no /me, /roster, /dynamic-questions, /draft client fetch waterfall.
 // If any server load throws, we render the client without initial data and it
 // falls back to its own fetch path — the form still works, just a touch slower.
-export default async function CircleSummaryFormPage({
-  params,
-}: {
-  params: { ccbGroupId: string; eventId: string; occurrence: string };
-}) {
+export default async function CircleSummaryFormPage(
+  props: {
+    params: Promise<{ ccbGroupId: string; eventId: string; occurrence: string }>;
+  }
+) {
+  const params = await props.params;
   const timer = createTimer('event-form-page');
   const leader = await getSessionLeader();
   timer.mark('session');

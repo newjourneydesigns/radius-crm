@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import Link from 'next/link';
 import ProtectedRoute from '../../components/ProtectedRoute';
 
@@ -24,7 +24,7 @@ type Stop = {
   lede: string;
   steps: string[];
   callout?: { title: string; points: string[] };
-  Icon: () => JSX.Element;
+  Icon: () => ReactElement;
 };
 
 type SetupItem = {
@@ -36,7 +36,7 @@ type SetupItem = {
   note?: string;
   ctaHref?: string;
   ctaLabel?: string;
-  Icon: () => JSX.Element;
+  Icon: () => ReactElement;
 };
 
 const CalendarIcon = () => (

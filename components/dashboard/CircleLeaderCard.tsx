@@ -157,7 +157,17 @@ interface CircleLeaderCardProps {
  * Optimized CircleLeaderCard component with performance improvements and error handling
  * Features: Mobile/desktop responsive design, status management, follow-up functionality
  */
-const CircleLeaderCard = memo(function CircleLeaderCard({ 
+// Validation lives in this wrapper so the card body below always runs the same
+// hooks in the same order (an early return before hooks breaks React).
+const CircleLeaderCard = memo(function CircleLeaderCard(props: CircleLeaderCardProps) {
+  if (!validateLeaderData(props.leader)) {
+    console.error('Invalid leader data:', props.leader);
+    return null;
+  }
+  return <CircleLeaderCardBody {...props} />;
+});
+
+function CircleLeaderCardBody({ 
   leader, 
   isAdmin, 
   onSetEventSummaryState, 
@@ -170,12 +180,6 @@ const CircleLeaderCard = memo(function CircleLeaderCard({
   onClearFollowUp,
   statuses
 }: CircleLeaderCardProps) {
-  // Validate leader data
-  if (!validateLeaderData(leader)) {
-    console.error('Invalid leader data:', leader);
-    return null;
-  }
-
   // Modal and UI state
   const [showStatusDropdown, setShowStatusDropdown] = useState(false);
   const [showFollowUpModal, setShowFollowUpModal] = useState(false);
@@ -921,6 +925,6 @@ const CircleLeaderCard = memo(function CircleLeaderCard({
       />
     </div>
   );
-});
+}
 
 export default CircleLeaderCard;

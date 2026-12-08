@@ -42,8 +42,9 @@ function cleanAttributes(attrs: unknown): Record<string, AttrValue> {
 // Used by the inline row editor to fill in / correct a person's data.
 export async function PATCH(
   req: NextRequest,
-  { params }: { params: { id: string; personId: string } },
+  props: { params: Promise<{ id: string; personId: string }> }
 ) {
+  const params = await props.params;
   const user = await getUserFromAuthHeader(req);
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const denied = await requireRadiusAdmin(req);

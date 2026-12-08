@@ -13,13 +13,18 @@ export const dynamic = 'force-dynamic';
 // session cookie, so there's no client /api/circle-leader-toolkit/me round trip and no
 // "Your Circle" → real-name flash. The pathname-dependent chrome lives in the
 // CircleChrome client island.
-export default async function CircleGroupLayout({
-  children,
-  params,
-}: {
-  children: ReactNode;
-  params: { ccbGroupId: string };
-}) {
+export default async function CircleGroupLayout(
+  props: {
+    children: ReactNode;
+    params: Promise<{ ccbGroupId: string }>;
+  }
+) {
+  const params = await props.params;
+
+  const {
+    children
+  } = props;
+
   const leader = await getSessionLeader();
   if (!leader) redirect('/circle-leader-toolkit/');
   const leaderGroupId = leader.ccb_group_id != null ? String(leader.ccb_group_id) : null;
