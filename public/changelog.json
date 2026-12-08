@@ -3,6 +3,16 @@
     "date": "2026-12-08",
     "date_display": "December 8, 2026",
     "date_iso": "2026-12-08",
+    "id": "footer-njd-link",
+    "type": "fix",
+    "category": "Design",
+    "page": "/dashboard",
+    "description": "The NewJourneyDesigns link in the footer now opens newjourneydesigns.com. It pointed to an old .co address that no longer loads."
+  },
+  {
+    "date": "2026-12-08",
+    "date_display": "December 8, 2026",
+    "date_iso": "2026-12-08",
     "id": "solid-dialog-panels",
     "type": "fix",
     "category": "Design",
