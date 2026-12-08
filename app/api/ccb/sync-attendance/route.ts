@@ -517,12 +517,28 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      // 4. Upsert each occurrence CCB actually reported
+      // 4. Upsert every occurrence CCB reported for this leader in one call.
+      // This used to be an upsert, a delete and an insert per meeting, run for
+      // every leader every hour (and ~16 meetings each on the daily semester
+      // pass). Two event ids can report the same date; Postgres rejects one
+      // upsert that touches a row twice, so collapse to what the old sequential
+      // writes left behind: the last record's fields, and the last non-empty
+      // attendee list for that date.
+      const byDate = new Map<string, { record: OccurrenceRow; attendees: OccurrenceRow['attendees'] }>();
       for (const record of ccbRecords) {
-        const { error: occError, data: occ } = await supabase
+        const prior = byDate.get(record.meeting_date);
+        byDate.set(record.meeting_date, {
+          record,
+          attendees: record.attendees.length > 0 ? record.attendees : prior?.attendees ?? [],
+        });
+      }
+
+      if (byDate.size > 0) {
+        const syncedAt = new Date().toISOString();
+        const { data: occRows, error: occError } = await supabase
           .from('circle_meeting_occurrences')
           .upsert(
-            {
+            Array.from(byDate.values()).map(({ record }) => ({
               leader_id: record.leader_id,
               ccb_event_id: record.ccb_event_id,
               meeting_date: record.meeting_date,
@@ -532,51 +548,65 @@ export async function POST(request: NextRequest) {
               visitor_count: record.visitor_count,
               source: record.source,
               raw_payload: record.raw_payload,
-              synced_at: new Date().toISOString(),
-            },
+              synced_at: syncedAt,
+            })),
             { onConflict: 'leader_id,meeting_date' }
           )
-          .select('id')
-          .single();
+          .select('id, meeting_date');
 
         if (occError) {
-          console.error(
-            `Upsert error for leader ${leader.id} on ${record.meeting_date}:`,
-            occError
-          );
-          results.errors++;
-          continue;
-        }
+          console.error(`Upsert error for leader ${leader.id}:`, occError);
+          results.errors += byDate.size;
+        } else {
+          results.synced += occRows?.length ?? 0;
 
-        // 5. Upsert attendees (delete + re-insert)
-        if (occ && record.attendees.length > 0) {
-          await supabase
-            .from('circle_meeting_attendees')
-            .delete()
-            .eq('occurrence_id', occ.id);
+          // 5. Replace attendees (delete + re-insert) for the meetings that
+          // reported any, in one delete and one insert.
+          const occIdByDate = new Map((occRows ?? []).map((o: { id: string; meeting_date: string }) => [o.meeting_date, o.id]));
+          const withAttendees = Array.from(byDate.entries())
+            .filter(([date, { attendees }]) => attendees.length > 0 && occIdByDate.has(date))
+            .map(([date, { attendees }]) => ({ occurrenceId: occIdByDate.get(date)!, attendees }));
 
-          const { error: attError } = await supabase
-            .from('circle_meeting_attendees')
-            .insert(
-              record.attendees.map((a) => ({
-                occurrence_id: occ.id,
-                ccb_individual_id: a.ccb_individual_id,
-                name: a.name,
-                attendance_type: a.attendance_type,
-              }))
-            );
+          if (withAttendees.length > 0) {
+            const { error: delError } = await supabase
+              .from('circle_meeting_attendees')
+              .delete()
+              .in('occurrence_id', withAttendees.map((o) => o.occurrenceId));
 
-          if (attError) {
-            console.error(`Attendee insert error for occurrence ${occ.id}:`, attError);
+            if (delError) {
+              // Inserting on top of the old rows would double every attendee.
+              console.error(`Attendee delete error for leader ${leader.id}:`, delError);
+            } else {
+              const { error: attError } = await supabase
+                .from('circle_meeting_attendees')
+                .insert(
+                  withAttendees.flatMap(({ occurrenceId, attendees }) =>
+                    attendees.map((a) => ({
+                      occurrence_id: occurrenceId,
+                      ccb_individual_id: a.ccb_individual_id,
+                      name: a.name,
+                      attendance_type: a.attendance_type,
+                    }))
+                  )
+                );
+
+              if (attError) {
+                console.error(`Attendee insert error for leader ${leader.id}:`, attError);
+              }
+            }
           }
         }
-
-        results.synced++;
       }
 
       // 6. Refresh roster cache for this leader's group. Members absent from
       // the fresh CCB roster are deactivated (see roster-cache.ts).
-      try {
+      //
+      // Daily full pass only. This is one CCB call per leader; on the hourly
+      // recent-window run it spent ~300 calls an hour (~7,000 a day) of CCB's
+      // quota re-reading rosters that change a few times a week, and undid the
+      // prewarm's "only groups meeting today" limit. discover-events and the
+      // daily pass keep rosters at most a day old.
+      if (lookbackDays === null) try {
         const participants = await ccbClient.getGroupParticipants(String(leader.ccb_group_id));
         const roster = await syncRosterCacheForLeader(supabase, leader.id, String(leader.ccb_group_id), participants);
 
