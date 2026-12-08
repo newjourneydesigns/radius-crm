@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabase } from '../../../lib/supabase';
+import { fetchAllRows } from '../../../lib/fetchAllRows';
 
 // GET /api/scorecard?leader_id=123  — get scores for a leader
 // GET /api/scorecard                — get all scores (for dashboard)
@@ -12,20 +13,23 @@ export async function GET(request: NextRequest) {
       .from('circle_leader_scores')
       .select('*')
       .order('scored_date', { ascending: false })
-      .order('created_at', { ascending: false });
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false });
 
     if (leaderId) {
       query = query.eq('circle_leader_id', parseInt(leaderId));
     }
 
-    const { data, error } = await query;
-
-    if (error) {
+    // Every score for every leader (the dashboard read) passes the 1000-row cap.
+    let data;
+    try {
+      data = await fetchAllRows((from, to) => query.range(from, to));
+    } catch (error: any) {
       console.error('Error fetching scores:', error);
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
-    return NextResponse.json(data || []);
+    return NextResponse.json(data);
   } catch (err: any) {
     console.error('Scorecard GET error:', err);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

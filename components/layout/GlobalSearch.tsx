@@ -7,6 +7,7 @@ import Fuse from 'fuse.js';
 import Image from 'next/image';
 import { DateTime } from 'luxon';
 import { supabase, CircleLeader } from '../../lib/supabase';
+import { fetchAllRows } from '../../lib/fetchAllRows';
 
 // Static Fuse tuning — hoisted so the memoized indexes below don't rebuild just
 // because the component re-rendered.
@@ -123,7 +124,10 @@ export default function GlobalSearch() {
       ] = await Promise.all([
         supabase.from('circle_leaders').select('id, name, circle_name, team_name, leader_type, email, phone, campus, acpd, status, additional_leader_name'),
         supabase.from('project_boards').select('id, title, description').eq('is_archived', false),
-        supabase.from('board_cards').select('id, title, description, board_id').eq('is_archived', false),
+        // Cards across every board can pass the 1000-row cap.
+        fetchAllRows((from, to) =>
+          supabase.from('board_cards').select('id, title, description, board_id').eq('is_archived', false).order('id').range(from, to)
+        ).then((data) => ({ data }), () => ({ data: null })),
         supabase.from('follow_up_campaigns').select('id, name, due_date').is('archived_at', null),
       ]);
 

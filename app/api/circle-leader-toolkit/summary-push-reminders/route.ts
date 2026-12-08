@@ -3,6 +3,7 @@ import { DateTime } from 'luxon';
 import { createServiceSupabaseClient } from '../../../../lib/server-supabase';
 import { loadCachedCalendarByGroup } from '../../../../lib/circle-leader-toolkit/reminder-calendar';
 import { buildCircleSummaryUrl, deliverLeaderPush, parseCcbDateTime } from '../../../../lib/circle-leader-toolkit/push';
+import { fetchAllRowsIn } from '../../../../lib/fetchAllRows';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -71,6 +72,32 @@ export async function POST(req: Request) {
     }
   }
 
+  // Submitted summaries in the window, read once instead of one lookup per
+  // event per leader on every 5-minute run. `occurrence` holds CCB's naive
+  // wall-clock string read as UTC, so key both sides the same way. The window
+  // is a day wider than the lookback to cover that offset.
+  const submittedKeys = new Set<string>();
+  if (enabledLeaders.length > 0) {
+    try {
+      const rows = await fetchAllRowsIn(enabledLeaders.map((leader: any) => leader.id), (chunk, from, to) =>
+        supabase
+          .from('circle_event_summaries')
+          .select('leader_id, ccb_event_id, occurrence')
+          .in('leader_id', chunk)
+          .eq('status', 'submitted')
+          .gte('occurrence', now.minus({ hours: LOOKBACK_HOURS + 24 }).toUTC().toISO()!)
+          .order('id')
+          .range(from, to));
+      for (const row of rows as Array<{ leader_id: number; ccb_event_id: string | number; occurrence: string }>) {
+        submittedKeys.add(`${row.leader_id}|${row.ccb_event_id}|${new Date(row.occurrence).getTime()}`);
+      }
+    } catch (err) {
+      // Without this list every reminder would look unsubmitted, so stop here.
+      return NextResponse.json({ error: err instanceof Error ? err.message : 'Submitted summary lookup failed' }, { status: 500 });
+    }
+  }
+  const naiveAsUtcMs = (value: string) => Date.parse(`${value.replace(' ', 'T')}Z`);
+
   for (const leader of enabledLeaders) {
     try {
       const events = calendarByGroup.get(String(leader.ccb_group_id)) ?? [];
@@ -86,15 +113,7 @@ export async function POST(req: Request) {
           continue;
         }
 
-        const { data: submitted } = await supabase
-          .from('circle_event_summaries')
-          .select('id')
-          .eq('leader_id', leader.id)
-          .eq('ccb_event_id', event.eventId)
-          .eq('occurrence', event.startDateTime)
-          .eq('status', 'submitted')
-          .maybeSingle();
-        if (submitted) {
+        if (submittedKeys.has(`${leader.id}|${event.eventId}|${naiveAsUtcMs(event.startDateTime)}`)) {
           skipped.push({ leaderId: leader.id, eventId: event.eventId, reason: 'submitted' });
           continue;
         }

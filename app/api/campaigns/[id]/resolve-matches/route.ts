@@ -60,6 +60,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       .from('follow_up_campaign_people')
       .select('reconcile_status, contacted_at')
       .eq('campaign_id', params.id)
+      .order('id')
       .range(from, to),
   );
   const counts = computeCounts(allPeople);

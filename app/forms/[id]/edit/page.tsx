@@ -5,6 +5,7 @@ import { useRouter, useParams, useSearchParams } from 'next/navigation';
 import { DateTime } from 'luxon';
 import { useAuth } from '../../../../contexts/AuthContext';
 import { supabase } from '../../../../lib/supabase';
+import { fetchAllRows } from '../../../../lib/fetchAllRows';
 import type { BoardForm, FormField, FormFieldType, BoardColumn, FormSubmission, ProjectBoard } from '../../../../lib/supabase';
 import {
   ArrowLeft, Plus, Trash2, GripVertical, ChevronDown,
@@ -159,13 +160,16 @@ function FormEditorInner() {
     if (!formId) return;
     setLoadingSubs(true);
     try {
-      const { data, error: err } = await supabase
-        .from('form_submissions')
-        .select('*')
-        .eq('form_id', formId)
-        .order('submitted_at', { ascending: false });
-      if (err) throw err;
-      setSubmissions(data || []);
+      // A popular form can collect more than the 1000-row cap.
+      const data = await fetchAllRows<FormSubmission>((from, to) =>
+        supabase
+          .from('form_submissions')
+          .select('*')
+          .eq('form_id', formId)
+          .order('submitted_at', { ascending: false })
+          .order('id', { ascending: false })
+          .range(from, to));
+      setSubmissions(data);
     } catch (err) {
       console.error('Failed to fetch submissions:', err);
     } finally {

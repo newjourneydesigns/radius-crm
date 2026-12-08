@@ -31,6 +31,7 @@ import { DateTime } from 'luxon';
 import type { SessionLeader } from './session';
 import { createCCBClient } from '../ccb/ccb-client';
 import { createServiceSupabaseClient } from '../server-supabase';
+import { fetchAllRowsIn } from '../fetchAllRows';
 import { createTimer } from './timing';
 import { isDidNotMeetEvent } from './did-not-meet-reasons';
 import { loadLastAttendedFromFacts } from './attendance-facts-read';
@@ -785,15 +786,19 @@ export async function loadLeaderAttendanceBatch(
   const startIso = start.startOf('day').toISO();
   const endIso = end.endOf('day').toISO();
   if (startIso && endIso) {
-    const { data: sums } = await supabase
-      .from('circle_event_summaries')
-      .select('leader_id, occurrence, attendee_ccb_ids')
-      .in('leader_id', leaders.map((l) => l.id))
-      .eq('status', 'submitted')
-      .eq('did_not_meet', false)
-      .gte('occurrence', startIso)
-      .lte('occurrence', endIso);
-    for (const row of (sums || []) as Array<Record<string, unknown>>) {
+    // Twelve weeks of summaries across every circle runs past the 1000-row cap.
+    const sums = await fetchAllRowsIn(leaders.map((l) => l.id), (chunk, from, to) =>
+      supabase
+        .from('circle_event_summaries')
+        .select('leader_id, occurrence, attendee_ccb_ids')
+        .in('leader_id', chunk)
+        .eq('status', 'submitted')
+        .eq('did_not_meet', false)
+        .gte('occurrence', startIso)
+        .lte('occurrence', endIso)
+        .order('id')
+        .range(from, to));
+    for (const row of sums as Array<Record<string, unknown>>) {
       const lid = String(row.leader_id);
       const occ = String(row.occurrence ?? '');
       const attendedDate =

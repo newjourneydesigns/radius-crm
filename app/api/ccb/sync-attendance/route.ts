@@ -622,29 +622,42 @@ export async function GET(request: NextRequest) {
   sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 6);
   const sinceDate = sixMonthsAgo.toISOString().split('T')[0];
 
-  let query = supabase
-    .from('circle_meeting_occurrences')
-    .select('status, meeting_date, synced_at')
-    .gte('meeting_date', sinceDate)
-    .order('meeting_date', { ascending: false });
+  // Six months of meetings is several thousand rows, past the 1000-row cap, so
+  // count in the database instead of downloading rows and counting them here.
+  const scoped = (select: string, opts?: { count: 'exact'; head: true }) => {
+    let q = supabase
+      .from('circle_meeting_occurrences')
+      .select(select, opts)
+      .gte('meeting_date', sinceDate);
+    if (leaderId) q = q.eq('leader_id', parseInt(leaderId, 10));
+    return q;
+  };
+  const countOpts = { count: 'exact', head: true } as const;
 
-  if (leaderId) {
-    query = query.eq('leader_id', parseInt(leaderId, 10));
-  }
+  const [totalRes, metRes, didNotMeetRes, noRecordRes, latestRes] = await Promise.all([
+    scoped('id', countOpts),
+    scoped('id', countOpts).eq('status', 'met'),
+    scoped('id', countOpts).eq('status', 'did_not_meet'),
+    scoped('id', countOpts).eq('status', 'no_record'),
+    scoped('meeting_date, synced_at')
+      .order('meeting_date', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+  ]);
 
-  const { data: stats, error } = await query;
-
+  const error = [totalRes, metRes, didNotMeetRes, noRecordRes, latestRes].find((r) => r.error)?.error;
   if (error) {
     return NextResponse.json({ error: 'Failed to load stats', details: error }, { status: 500 });
   }
 
+  const latest = latestRes.data as { meeting_date: string | null; synced_at: string | null } | null;
   const summary = {
-    total: stats?.length || 0,
-    met: stats?.filter((s) => s.status === 'met').length || 0,
-    did_not_meet: stats?.filter((s) => s.status === 'did_not_meet').length || 0,
-    no_record: stats?.filter((s) => s.status === 'no_record').length || 0,
-    latestDate: stats?.[0]?.meeting_date || null,
-    lastSyncedAt: stats?.[0]?.synced_at || null,
+    total: totalRes.count || 0,
+    met: metRes.count || 0,
+    did_not_meet: didNotMeetRes.count || 0,
+    no_record: noRecordRes.count || 0,
+    latestDate: latest?.meeting_date || null,
+    lastSyncedAt: latest?.synced_at || null,
   };
 
   return NextResponse.json({ summary });

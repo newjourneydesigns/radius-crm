@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '../../contexts/AuthContext';
 import { useProjectBoard } from '../../hooks/useProjectBoard';
 import { supabase } from '../../lib/supabase';
+import { fetchAllRows, fetchAllRowsIn } from '../../lib/fetchAllRows';
 import ProtectedRoute from '../../components/ProtectedRoute';
 import { useConfirm } from '../../components/boards/ConfirmDialog';
 import {
@@ -149,21 +150,26 @@ function BoardsListPage() {
 
   // Fetch lightweight stats data in parallel once boards load
   const fetchStats = useCallback(async () => {
-    const [cardsRes, checklistsRes] = await Promise.all([
+    // Every card and checklist item across all boards runs past the 1000-row cap.
+    const cardData = await fetchAllRows<CardStub>((from, to) =>
       supabase
         .from('board_cards')
         .select('id, board_id, due_date, is_complete, priority, updated_at')
-        .eq('is_archived', false),
+        .eq('is_archived', false)
+        .order('id')
+        .range(from, to));
+    const checklistRows = await fetchAllRowsIn(cardData.map((c) => c.id), (chunk, from, to) =>
       supabase
         .from('card_checklists')
-        .select('card_id, due_date, is_completed'),
-    ]);
-    const cardData = (cardsRes.data || []) as CardStub[];
+        .select('card_id, due_date, is_completed')
+        .in('card_id', chunk)
+        .order('id')
+        .range(from, to));
     setCards(cardData);
     // Build card_id → board_id map from cards, then tag each checklist
     const cardBoardMap = new Map<string, string>();
     for (const c of cardData) cardBoardMap.set(c.id, c.board_id);
-    const flatChecklists = (checklistsRes.data || [])
+    const flatChecklists = checklistRows
       .filter((cl: any) => cardBoardMap.has(cl.card_id))
       .map((cl: any) => ({
         card_id: cl.card_id,
@@ -177,7 +183,7 @@ function BoardsListPage() {
 
   useEffect(() => {
     if (boards.length > 0 && !statsLoaded) {
-      fetchStats();
+      fetchStats().catch((err) => console.error("Failed to load board stats:", err));
     }
   }, [boards, statsLoaded, fetchStats]);
 

@@ -2,6 +2,7 @@
 
 import { useState, useCallback } from 'react';
 import { supabase } from '../lib/supabase';
+import { fetchAllRows, fetchAllRowsIn } from '../lib/fetchAllRows';
 import { haptic } from '../lib/haptics';
 import { nextDueDate, nextDueDateForDays, type TodoRepeatRule } from '../lib/todoRecurrence';
 import type {
@@ -238,7 +239,9 @@ export function useProjectBoard() {
       const [boardRes, colsRes, cardsRes, labelsRes] = await Promise.all([
         supabase.from('project_boards').select('*').eq('id', boardId).single(),
         supabase.from('board_columns').select('*').eq('board_id', boardId).order('position'),
-        supabase.from('board_cards').select('*').eq('board_id', boardId).eq('is_archived', false).order('position'),
+        fetchAllRows<any>((from, to) =>
+          supabase.from('board_cards').select('*').eq('board_id', boardId).eq('is_archived', false).order('position').order('id').range(from, to)
+        ).then((data) => ({ data })),
         supabase.from('board_labels').select('*').eq('board_id', boardId),
       ]);
 
@@ -257,14 +260,21 @@ export function useProjectBoard() {
       let allChecklistGroups: any[] = [];
 
       if (cardIds.length > 0) {
-        const [commentsRes, checklistsRes, checklistGroupsRes, labelAssignmentsRes, cardAssignmentsRes] = await Promise.all([
-          supabase.from('card_comments').select('*').in('card_id', cardIds).order('created_at', { ascending: true }),
-          supabase.from('card_checklists').select('*').in('card_id', cardIds).order('position'),
-          supabase.from('card_checklist_groups').select('*').in('card_id', cardIds).order('position'),
-          supabase.from('card_label_assignments').select('*').in('card_id', cardIds),
-          supabase.from('card_assignments').select('*').in('card_id', cardIds),
+        // A big board's checklist items alone can pass the 1000-row cap, and a
+        // few hundred card ids make a very long URL, so chunk and page each read.
+        // Chunks split by card, so each card's rows keep their sort order.
+        const [rawComments, checklistRows, checklistGroupRows, labelAssignmentRows, rawAssignments] = await Promise.all([
+          fetchAllRowsIn<any, string>(cardIds, (chunk, from, to) =>
+            supabase.from('card_comments').select('*').in('card_id', chunk).order('created_at', { ascending: true }).order('id').range(from, to)),
+          fetchAllRowsIn<any, string>(cardIds, (chunk, from, to) =>
+            supabase.from('card_checklists').select('*').in('card_id', chunk).order('position').order('id').range(from, to)),
+          fetchAllRowsIn<any, string>(cardIds, (chunk, from, to) =>
+            supabase.from('card_checklist_groups').select('*').in('card_id', chunk).order('position').order('id').range(from, to)),
+          fetchAllRowsIn<any, string>(cardIds, (chunk, from, to) =>
+            supabase.from('card_label_assignments').select('*').in('card_id', chunk).order('card_id').order('label_id').range(from, to)),
+          fetchAllRowsIn<any, string>(cardIds, (chunk, from, to) =>
+            supabase.from('card_assignments').select('*').in('card_id', chunk).order('card_id').order('user_id').range(from, to)),
         ]);
-        const rawComments = commentsRes.data || [];
         if (rawComments.length > 0) {
           const commentUserIds = [...new Set(rawComments.map((c: any) => c.user_id))];
           const { data: commentUsersData } = await supabase.from('users').select('id, name').in('id', commentUserIds);
@@ -273,11 +283,10 @@ export function useProjectBoard() {
         } else {
           allComments = rawComments;
         }
-        allChecklists = checklistsRes.data || [];
-        allChecklistGroups = checklistGroupsRes.data || [];
-        allLabelAssignments = labelAssignmentsRes.data || [];
+        allChecklists = checklistRows;
+        allChecklistGroups = checklistGroupRows;
+        allLabelAssignments = labelAssignmentRows;
         // Enrich assignments with user data from public.users
-        const rawAssignments = cardAssignmentsRes.data || [];
         if (rawAssignments.length > 0) {
           const userIds = [...new Set(rawAssignments.map((a: any) => a.user_id))];
           const { data: usersData } = await supabase.from('users').select('id, name, email').in('id', userIds);
@@ -349,23 +358,24 @@ export function useProjectBoard() {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error('Not authenticated');
 
-      // Fetch all tables in parallel — one query per table
-      const [boardsRes, colsRes, cardsRes, labelsRes, commentsRes, checklistsRes, labelAssignmentsRes, cardAssignmentsRes] = await Promise.all([
-        supabase.from('project_boards').select('*').eq('is_archived', false).order('created_at', { ascending: false }),
-        supabase.from('board_columns').select('*').order('position'),
-        supabase.from('board_cards').select('*').eq('is_archived', false).order('position'),
-        supabase.from('board_labels').select('*'),
-        supabase.from('card_comments').select('*').order('created_at', { ascending: true }),
-        supabase.from('card_checklists').select('*').order('position'),
-        supabase.from('card_label_assignments').select('*'),
-        supabase.from('card_assignments').select('*'),
+      // Fetch all tables in parallel. Cards, comments, checklist items and
+      // assignments across every board run past the 1000-row cap, so page all.
+      const all = <T = any>(build: () => any, ...order: string[]) => {
+        let q = build();
+        for (const col of order) q = q.order(col);
+        return fetchAllRows<T>((from, to) => q.range(from, to));
+      };
+      const [allBoards, allColumns, allCards, allLabels, rawAllComments, allChecklists, allLabelAssignments, rawCardAssignments] = await Promise.all([
+        all(() => supabase.from('project_boards').select('*').eq('is_archived', false).order('created_at', { ascending: false }), 'id'),
+        all(() => supabase.from('board_columns').select('*'), 'position', 'id'),
+        all(() => supabase.from('board_cards').select('*').eq('is_archived', false), 'position', 'id'),
+        all(() => supabase.from('board_labels').select('*'), 'id'),
+        all(() => supabase.from('card_comments').select('*'), 'created_at', 'id'),
+        all(() => supabase.from('card_checklists').select('*'), 'position', 'id'),
+        all(() => supabase.from('card_label_assignments').select('*'), 'card_id', 'label_id'),
+        all(() => supabase.from('card_assignments').select('*'), 'card_id', 'user_id'),
       ]);
 
-      const allBoards = boardsRes.data || [];
-      const allColumns = colsRes.data || [];
-      const allCards = cardsRes.data || [];
-      const allLabels = labelsRes.data || [];
-      const rawAllComments = commentsRes.data || [];
       let allComments: any[] = rawAllComments;
       if (rawAllComments.length > 0) {
         const commentUserIds = [...new Set(rawAllComments.map((c: any) => c.user_id))];
@@ -373,10 +383,7 @@ export function useProjectBoard() {
         const commentUsersMap = new Map((commentUsersData || []).map((u: any) => [u.id, { name: u.name }]));
         allComments = rawAllComments.map((c: any) => ({ ...c, users: commentUsersMap.get(c.user_id) || null }));
       }
-      const allChecklists = checklistsRes.data || [];
-      const allLabelAssignments = labelAssignmentsRes.data || [];
       // Enrich assignments with user data from public.users
-      const rawCardAssignments = cardAssignmentsRes.data || [];
       let allCardAssignments: any[] = rawCardAssignments;
       if (rawCardAssignments.length > 0) {
         const userIds = [...new Set(rawCardAssignments.map((a: any) => a.user_id))];

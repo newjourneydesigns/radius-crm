@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import { supabase } from '../../lib/supabase';
+import { fetchAllRowsIn } from '../../lib/fetchAllRows';
 
 interface FollowUpLeader {
   id: number;
@@ -101,19 +102,30 @@ export default function FollowUpTable({
       }
 
       // Get the latest note for each leader
-      const { data: notes, error: notesError } = await supabase
-        .from('notes')
-        .select('circle_leader_id, content, created_at')
-        .in('circle_leader_id', validLeaderIds)
-        .order('created_at', { ascending: false });
-
-      if (notesError) {
+      // Leaders with long histories push this past the 1000-row cap, so page it.
+      let notes: { circle_leader_id: number; content: string; created_at: string }[] = [];
+      try {
+        notes = await fetchAllRowsIn(validLeaderIds, (chunk, from, to) =>
+          supabase
+            .from('notes')
+            .select('circle_leader_id, content, created_at')
+            .in('circle_leader_id', chunk)
+            .order('created_at', { ascending: false })
+            .order('id', { ascending: false })
+            .range(from, to));
+      } catch (notesError) {
         console.error('Error loading notes for follow-up leaders:', notesError);
+      }
+
+      // Rows arrive newest first, so the first note seen per leader is the latest.
+      const latestNoteByLeader = new Map<number, (typeof notes)[number]>();
+      for (const note of notes) {
+        if (!latestNoteByLeader.has(note.circle_leader_id)) latestNoteByLeader.set(note.circle_leader_id, note);
       }
 
       // Combine leaders with their latest notes
       const leadersWithNotes = leaders.map(leader => {
-        const latestNote = notes?.find(note => note.circle_leader_id === leader.id) || null;
+        const latestNote = latestNoteByLeader.get(leader.id) || null;
         return {
           id: leader.id,
           name: leader.name || 'Unknown',
