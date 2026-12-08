@@ -3,6 +3,17 @@
     "date": "2026-12-08",
     "date_display": "December 8, 2026",
     "date_iso": "2026-12-08",
+    "id": "dependency-security-updates",
+    "type": "fix",
+    "category": "Security",
+    "page": "/boards",
+    "description": "Updated the app's building blocks to close known security holes. The rich text editor used in notes and boards, the CCB data reader, and the web request library all moved to patched versions, and an unused offline-install package was removed. Nothing should look or work differently.",
+    "version": "2.61.5"
+  },
+  {
+    "date": "2026-12-08",
+    "date_display": "December 8, 2026",
+    "date_iso": "2026-12-08",
     "id": "lock-down-leader-update-routes",
     "type": "fix",
     "category": "Security",
