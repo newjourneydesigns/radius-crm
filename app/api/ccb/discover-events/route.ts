@@ -372,7 +372,12 @@ export async function POST(request: NextRequest) {
  *
  * Check which leaders are missing cached event IDs.
  */
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const { isAdmin, error: authError } = await verifyAdminAccess(request);
+  if (!isAdmin) {
+    return NextResponse.json({ error: authError || 'Admin access required' }, { status: 403 });
+  }
+
   const supabase = getServiceClient();
 
   const { data: missing } = await supabase

@@ -7,7 +7,40 @@
     "type": "fix",
     "category": "Data accuracy",
     "page": "/boards",
-    "description": "Fixed more places that quietly stopped at the first 1,000 records. The Boards page stats, the board calendar, and global search now include every card and checklist item. The Progress page, form submissions, the Touchpoint Tracker, the CCB usage dashboard, and the CCB attendance sync stats now count everything. The daily coaching nudges and members' last-attended dates now see every member, and large campaign lists page in a fixed order so nobody is skipped or shown twice.",
+    "description": "Fixed more places that quietly stopped at the first 1,000 records. The Boards page stats, the board calendar, and global search now include every card and checklist item. The Progress page, form submissions, the Touchpoint Tracker, and the CCB usage dashboard now count everything. The daily coaching nudges and members' last-attended dates now see every member, and large campaign lists page in a fixed order so nobody is skipped or shown twice. The hourly CCB attendance sync also does far less work per run and no longer re-reads every circle's roster from CCB each hour (rosters still refresh daily), which saves most of the app's CCB quota.",
+    "version": "2.61.6"
+  },
+  {
+    "date": "2026-12-08",
+    "date_display": "December 8, 2026",
+    "date_iso": "2026-12-08",
+    "id": "dashboard-latest-note-all-leaders",
+    "type": "fix",
+    "category": "Dashboard",
+    "page": "/dashboard",
+    "description": "The follow-up list on the Dashboard now shows each leader's true latest note. It read only the newest 1,000 notes across everyone, so a leader whose last note was older could show no note at all.",
+    "version": "2.61.5"
+  },
+  {
+    "date": "2026-12-08",
+    "date_display": "December 8, 2026",
+    "date_iso": "2026-12-08",
+    "id": "full-history-reads",
+    "type": "fix",
+    "category": "Event Summaries",
+    "page": "/event-summary-tracker",
+    "description": "Attendance sync stats, event summary snapshot history, and the birthday backfill now read every row instead of stopping at 1,000, so their counts cover the full period.",
+    "version": "2.61.5"
+  },
+  {
+    "date": "2026-12-08",
+    "date_display": "December 8, 2026",
+    "date_iso": "2026-12-08",
+    "id": "sign-in-on-remaining-routes",
+    "type": "fix",
+    "category": "Security",
+    "page": "/today",
+    "description": "Finished the back-end sign-in check. Scorecards, evaluations, scorecard questions, the Today page's encouragement tracking, single-leader edits, and the circle leader list now act as you instead of as an anonymous visitor, and the CCB event discovery report is admin-only.",
     "version": "2.61.5"
   },
   {

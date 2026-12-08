@@ -1,10 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { supabase } from '../../../lib/supabase';
+import { getRequestUserClient } from '../../../lib/server-supabase';
 import { fetchAllRows } from '../../../lib/fetchAllRows';
 
 // GET /api/scorecard?leader_id=123  — get scores for a leader
 // GET /api/scorecard                — get all scores (for dashboard)
 export async function GET(request: NextRequest) {
+  const auth = await getRequestUserClient(request);
+  if (auth.response) return auth.response;
+  const { supabase } = auth;
+
   try {
     const { searchParams } = new URL(request.url);
     const leaderId = searchParams.get('leader_id');
@@ -39,6 +43,10 @@ export async function GET(request: NextRequest) {
 // POST /api/scorecard — submit a new scorecard rating
 // Body: { circle_leader_id, reach_score, connect_score, disciple_score, develop_score, notes?, scored_date? }
 export async function POST(request: NextRequest) {
+  const auth = await getRequestUserClient(request);
+  if (auth.response) return auth.response;
+  const { supabase, user } = auth;
+
   try {
     const body = await request.json();
     
@@ -60,7 +68,6 @@ export async function POST(request: NextRequest) {
     }
 
     // Get current user
-    const { data: { user } } = await supabase.auth.getUser();
 
     const insertData: any = {
       circle_leader_id: parseInt(circle_leader_id),
@@ -94,6 +101,10 @@ export async function POST(request: NextRequest) {
 // PATCH /api/scorecard — update an existing scorecard rating
 // Body: { id, reach_score?, connect_score?, disciple_score?, develop_score?, notes?, scored_date? }
 export async function PATCH(request: NextRequest) {
+  const auth = await getRequestUserClient(request);
+  if (auth.response) return auth.response;
+  const { supabase } = auth;
+
   try {
     const body = await request.json();
     const { id, reach_score, connect_score, disciple_score, develop_score, notes, scored_date } = body;
@@ -145,6 +156,10 @@ export async function PATCH(request: NextRequest) {
 
 // DELETE /api/scorecard?id=123 — delete a scorecard rating
 export async function DELETE(request: NextRequest) {
+  const auth = await getRequestUserClient(request);
+  if (auth.response) return auth.response;
+  const { supabase } = auth;
+
   try {
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');

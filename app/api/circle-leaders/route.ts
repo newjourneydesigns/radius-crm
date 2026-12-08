@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import { supabase } from '../../../lib/supabase';
 import { verifyAdminAccessDemo } from '../../../lib/auth-middleware';
-import { getUserFromAuthHeader } from '../../../lib/server-supabase';
+import { getUserFromAuthHeader, getRequestUserClient } from '../../../lib/server-supabase';
 import { extractCcbGroupId } from '../../../lib/ccbGroupId';
 import { createCCBClient } from '../../../lib/ccb/ccb-client';
 import { getCCBRequestContext } from '../../../lib/ccb/ccb-api-gateway';
@@ -168,7 +167,10 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const db = getServiceClient() || supabase;
+    const db = getServiceClient();
+    if (!db) {
+      return NextResponse.json({ error: 'Service client unavailable' }, { status: 500 });
+    }
 
     // Insert into database
     const { data, error } = await db
@@ -196,6 +198,10 @@ export async function POST(request: NextRequest) {
 }
 
 export async function GET(request: NextRequest) {
+  const auth = await getRequestUserClient(request);
+  if (auth.response) return auth.response;
+  const { supabase } = auth;
+
   try {
     // Parse query params for filtering
     const { searchParams } = new URL(request.url);

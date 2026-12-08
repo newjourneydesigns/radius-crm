@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import { supabase } from '../../lib/supabase';
-import { fetchAllRowsIn } from '../../lib/fetchAllRows';
+import { fetchAllRows } from '../../lib/campaigns/fetchAllRows';
 
 interface FollowUpLeader {
   id: number;
@@ -102,30 +102,29 @@ export default function FollowUpTable({
       }
 
       // Get the latest note for each leader
-      // Leaders with long histories push this past the 1000-row cap, so page it.
-      let notes: { circle_leader_id: number; content: string; created_at: string }[] = [];
+      // Leaders can have thousands of notes between them; page past the
+      // 1000-row cap so a leader whose latest note is older isn't dropped.
+      let notes: { circle_leader_id: number; content: string; created_at: string }[] | null = null;
+      let notesError: Error | null = null;
       try {
-        notes = await fetchAllRowsIn(validLeaderIds, (chunk, from, to) =>
-          supabase
-            .from('notes')
-            .select('circle_leader_id, content, created_at')
-            .in('circle_leader_id', chunk)
-            .order('created_at', { ascending: false })
-            .order('id', { ascending: false })
-            .range(from, to));
-      } catch (notesError) {
-        console.error('Error loading notes for follow-up leaders:', notesError);
+        notes = await fetchAllRows((from, to) => supabase
+          .from('notes')
+          .select('circle_leader_id, content, created_at')
+          .in('circle_leader_id', validLeaderIds)
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: false })
+          .range(from, to));
+      } catch (err) {
+        notesError = err as Error;
       }
 
-      // Rows arrive newest first, so the first note seen per leader is the latest.
-      const latestNoteByLeader = new Map<number, (typeof notes)[number]>();
-      for (const note of notes) {
-        if (!latestNoteByLeader.has(note.circle_leader_id)) latestNoteByLeader.set(note.circle_leader_id, note);
+      if (notesError) {
+        console.error('Error loading notes for follow-up leaders:', notesError);
       }
 
       // Combine leaders with their latest notes
       const leadersWithNotes = leaders.map(leader => {
-        const latestNote = latestNoteByLeader.get(leader.id) || null;
+        const latestNote = notes?.find(note => note.circle_leader_id === leader.id) || null;
         return {
           id: leader.id,
           name: leader.name || 'Unknown',

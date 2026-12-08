@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import { fetchAllRows } from '../../../../lib/fetchAllRows';
+import { fetchAllRows } from '../../../../lib/campaigns/fetchAllRows';
 
 function getServiceClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -73,21 +73,23 @@ export async function POST(request: NextRequest) {
   }
 
   // 2. Get ALL roster cache entries that have a non-empty birthday
-  // Thousands of members have a birthday, so page past the 1000-row cap.
-  let rosterEntries: { circle_leader_id: number; full_name: string | null; first_name: string | null; last_name: string | null; birthday: string | null }[];
+  let rosterEntries: { circle_leader_id: number; full_name: string | null; first_name: string | null; last_name: string | null; birthday: string }[] | null = null;
+  let rosterErr: unknown = null;
   try {
-    rosterEntries = await fetchAllRows((from, to) =>
-      supabase
-        .from('circle_roster_cache')
-        .select('circle_leader_id, full_name, first_name, last_name, birthday')
-        .not('birthday', 'is', null)
-        .neq('birthday', '')
-        .order('circle_leader_id')
-        .order('ccb_individual_id')
-        .range(from, to));
-  } catch (rosterErr) {
+    rosterEntries = await fetchAllRows((from, to) => supabase
+      .from('circle_roster_cache')
+      .select('circle_leader_id, full_name, first_name, last_name, birthday')
+      .not('birthday', 'is', null)
+      .neq('birthday', '')
+      .order('id', { ascending: true })
+      .range(from, to));
+  } catch (err) {
+    rosterErr = err instanceof Error ? err.message : err;
+  }
+
+  if (rosterErr) {
     return NextResponse.json(
-      { error: 'Failed to query roster cache', details: rosterErr instanceof Error ? rosterErr.message : rosterErr },
+      { error: 'Failed to query roster cache', details: rosterErr },
       { status: 500 }
     );
   }

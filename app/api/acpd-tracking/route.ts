@@ -1,8 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { supabase } from '../../../lib/supabase';
+import { getRequestUserClient } from '../../../lib/server-supabase';
 
 // GET /api/acpd-tracking?type=prayer|encourage|coach&leader_id=123
 export async function GET(request: NextRequest) {
+  const auth = await getRequestUserClient(request);
+  if (auth.response) return auth.response;
+  const { supabase } = auth;
+
   try {
     const { searchParams } = new URL(request.url);
     const type = searchParams.get('type');
@@ -43,6 +47,10 @@ export async function GET(request: NextRequest) {
 
 // POST /api/acpd-tracking?type=prayer|encourage|coach
 export async function POST(request: NextRequest) {
+  const auth = await getRequestUserClient(request);
+  if (auth.response) return auth.response;
+  const { supabase, user } = auth;
+
   try {
     const { searchParams } = new URL(request.url);
     const type = searchParams.get('type');
@@ -52,7 +60,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'type must be prayer, encourage, or coach' }, { status: 400 });
     }
 
-    const { data: { user } } = await supabase.auth.getUser();
     if (!user) {
       return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
     }
@@ -120,6 +127,10 @@ export async function POST(request: NextRequest) {
 
 // PATCH /api/acpd-tracking?type=prayer|encourage|coach&id=123
 export async function PATCH(request: NextRequest) {
+  const auth = await getRequestUserClient(request);
+  if (auth.response) return auth.response;
+  const { supabase } = auth;
+
   try {
     const { searchParams } = new URL(request.url);
     const type = searchParams.get('type');
@@ -160,6 +171,10 @@ export async function PATCH(request: NextRequest) {
 
 // DELETE /api/acpd-tracking?type=prayer|encourage|coach&id=123
 export async function DELETE(request: NextRequest) {
+  const auth = await getRequestUserClient(request);
+  if (auth.response) return auth.response;
+  const { supabase } = auth;
+
   try {
     const { searchParams } = new URL(request.url);
     const type = searchParams.get('type');
