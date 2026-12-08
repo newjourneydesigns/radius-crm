@@ -72,6 +72,37 @@ const inputClass = selectClass;
 const defaultDates = currentMonthDateRange();
 const ALL_STATUSES = 'all';
 const DEFAULT_STATUS = 'active';
+// CCB is called once per circle (search) and once per occurrence (delete), one
+// after another, and the host cuts a request off after a few seconds. One
+// request for 70 deletes was cut off mid-run. Small batches keep each request
+// short; the page sends them back to back.
+const SEARCH_BATCH_SIZE = 8;
+const DELETE_BATCH_SIZE = 5;
+
+function chunk<T>(items: T[], size: number): T[][] {
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += size) chunks.push(items.slice(i, i + size));
+  return chunks;
+}
+
+// A cut-off request answers with an error page, not JSON. Safari reports
+// parsing that as "The string did not match the expected pattern."
+async function readJson<T>(response: Response): Promise<T> {
+  const text = await response.text();
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new Error(`The server did not finish the request (HTTP ${response.status}).`);
+  }
+}
+
+function sortOccurrences(a: EventOccurrenceDeleteCandidate, b: EventOccurrenceDeleteCandidate) {
+  const startCompare = String(a.start || a.occurrence).localeCompare(String(b.start || b.occurrence));
+  if (startCompare !== 0) return startCompare;
+  const groupCompare = a.group_name.localeCompare(b.group_name);
+  if (groupCompare !== 0) return groupCompare;
+  return a.event_name.localeCompare(b.event_name);
+}
 
 function BodyPortal({ children }: { children: ReactNode }) {
   const [mounted, setMounted] = useState(false);
@@ -170,6 +201,8 @@ export default function CCBEventOccurrenceDeletePage() {
   const [deleteResponse, setDeleteResponse] = useState<DeleteResponse | null>(null);
   const [selectedOccurrences, setSelectedOccurrences] = useState<Set<string>>(new Set());
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [searchProgress, setSearchProgress] = useState<{ done: number; total: number } | null>(null);
+  const [deleteProgress, setDeleteProgress] = useState<{ done: number; total: number } | null>(null);
 
   useEffect(() => {
     if (loading || !isAdmin()) return;
@@ -299,26 +332,59 @@ export default function CCBEventOccurrenceDeletePage() {
 
     try {
       const params = currentSearchParams();
-      const response = await fetch('/api/admin/ccb-event-occurrence-delete/', {
-        method: 'POST',
-        headers: await authHeaders(),
-        body: JSON.stringify({
-          action: 'search',
-          searchMode: 'radius-circles',
-          acpd: params.acpd,
-          status: params.status,
-          startDate: params.startDate,
-          endDate: params.endDate,
-          includeOccurrencesWithAttendance: params.includeOccurrencesWithAttendance,
-          groups: params.groups,
-        }),
+      const headers = await authHeaders();
+      const merged: EventOccurrenceDeleteCandidate[] = [];
+      const seen = new Set<string>();
+      const calendarErrors: NonNullable<SearchResponse['calendarErrors']> = [];
+      let skippedAttendance = 0;
+      let searched = 0;
+      setSearchProgress({ done: 0, total: params.groups.length });
+
+      for (const groups of chunk(params.groups, SEARCH_BATCH_SIZE)) {
+        const response = await fetch('/api/admin/ccb-event-occurrence-delete/', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            action: 'search',
+            searchMode: 'radius-circles',
+            acpd: params.acpd,
+            status: params.status,
+            startDate: params.startDate,
+            endDate: params.endDate,
+            includeOccurrencesWithAttendance: params.includeOccurrencesWithAttendance,
+            groups,
+          }),
+        });
+        const payload = await readJson<SearchResponse>(response);
+        if (!response.ok || !payload.success) throw new Error(payload.error || 'Search failed');
+
+        for (const occurrence of payload.occurrences || []) {
+          const key = occurrenceKey(occurrence);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          merged.push(occurrence);
+        }
+        calendarErrors.push(...(payload.calendarErrors || []));
+        skippedAttendance += payload.skippedAttendance || 0;
+        searched += groups.length;
+        setSearchProgress({ done: searched, total: params.groups.length });
+      }
+
+      setSearchResponse({
+        success: true,
+        searchParams: params,
+        occurrences: merged.sort(sortOccurrences),
+        groupsMatched: searched,
+        groupsSearched: searched,
+        skippedInactiveGroups: 0,
+        skippedAttendance,
+        calendarErrors,
       });
-      const payload = await response.json();
-      setSearchResponse(payload);
     } catch (error) {
       setSearchResponse({ error: error instanceof Error ? error.message : 'Search failed' });
     } finally {
       setSearching(false);
+      setSearchProgress(null);
     }
   }
 
@@ -371,32 +437,62 @@ export default function CCBEventOccurrenceDeletePage() {
   }
 
   async function runDelete() {
+    const toDelete = pickedOccurrences;
+    const auditSearchParams = searchResponse?.searchParams || currentSearchParams();
+    const results: DeleteResult[] = [];
+    let stoppedError: string | null = null;
+
     setDeleting(true);
     setReviewOpen(false);
     setDeleteResponse(null);
+    setDeleteProgress({ done: 0, total: toDelete.length });
 
     try {
-      const response = await fetch('/api/admin/ccb-event-occurrence-delete/', {
-        method: 'POST',
-        headers: await authHeaders(),
-        body: JSON.stringify({
-          action: 'delete',
-          occurrences: pickedOccurrences,
-          searchParams: searchResponse?.searchParams || currentSearchParams(),
-          confirmation: requiredConfirmation,
-          allowDeleteAttended,
-        }),
-      });
-      const payload = await response.json();
-      setDeleteResponse(payload);
-      if (response.ok) {
-        const deletedKeys = new Set((payload.results || []).filter((row: DeleteResult) => row.success).map(occurrenceKey));
+      const headers = await authHeaders();
+
+      for (const batch of chunk(toDelete, DELETE_BATCH_SIZE)) {
+        const response = await fetch('/api/admin/ccb-event-occurrence-delete/', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            action: 'delete',
+            occurrences: batch,
+            searchParams: auditSearchParams,
+            confirmation: `DELETE ${batch.length} OCCURRENCES`,
+            allowDeleteAttended,
+          }),
+        });
+        const payload = await readJson<DeleteResponse>(response);
+        if (!response.ok) throw new Error(payload.error || 'Delete failed');
+
+        results.push(...(payload.results || []));
+        setDeleteProgress({ done: results.length, total: toDelete.length });
+
+        // Deleted occurrences leave the list so they cannot be picked again.
+        const deletedKeys = new Set((payload.results || []).filter((row) => row.success).map(occurrenceKey));
         setSelectedOccurrences((prev) => new Set(Array.from(prev).filter((key) => !deletedKeys.has(key))));
+        setSearchResponse((prev) => prev && {
+          ...prev,
+          occurrences: (prev.occurrences || []).filter((row) => !deletedKeys.has(occurrenceKey(row))),
+        });
       }
     } catch (error) {
-      setDeleteResponse({ error: error instanceof Error ? error.message : 'Delete failed' });
+      // The batch that failed may still have deleted some of its events in CCB
+      // before the request died, so the list on screen can no longer be trusted.
+      const reason = error instanceof Error ? error.message : 'Delete failed';
+      stoppedError = `Stopped after ${results.length} of ${toDelete.length}: ${reason} Some events in the batch that failed may already be deleted in CCB. Run "Show Selected Circles" again to see what is left.`;
     } finally {
+      const succeeded = results.filter((row) => row.success).length;
+      setDeleteResponse({
+        success: !stoppedError && succeeded === results.length,
+        attempted: results.length,
+        succeeded,
+        failed: results.length - succeeded,
+        results,
+        ...(stoppedError ? { error: stoppedError } : {}),
+      });
       setDeleting(false);
+      setDeleteProgress(null);
     }
   }
 
@@ -651,7 +747,9 @@ export default function CCBEventOccurrenceDeletePage() {
               className="inline-flex items-center gap-2 rounded-lg bg-vc-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-vc-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {searching ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
-              {searching ? 'Searching CCB...' : 'Show Selected Circles'}
+              {searching
+                ? `Searching CCB${searchProgress ? ` (${searchProgress.done} of ${searchProgress.total} circles)` : ''}...`
+                : 'Show Selected Circles'}
             </button>
           </div>
         </section>
@@ -794,10 +892,17 @@ export default function CCBEventOccurrenceDeletePage() {
                     disabled={!canReviewDelete}
                     className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    <Trash2 className="h-4 w-4" />
-                    Delete {pickedOccurrences.length} Event{pickedOccurrences.length === 1 ? '' : 's'}
+                    {deleting ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+                    {deleting && deleteProgress
+                      ? `Deleting ${deleteProgress.done} of ${deleteProgress.total}...`
+                      : `Delete ${pickedOccurrences.length} Event${pickedOccurrences.length === 1 ? '' : 's'}`}
                   </button>
                 </div>
+                {deleting && (
+                  <p className="mt-3 text-sm text-amber-700 dark:text-amber-300">
+                    Keep this page open until the delete finishes.
+                  </p>
+                )}
               </div>
             )}
           </section>
@@ -805,9 +910,10 @@ export default function CCBEventOccurrenceDeletePage() {
 
         {deleteResponse && (
           <section className="rounded-lg bg-white p-4 shadow dark:bg-gray-800">
-            {deleteResponse.error ? (
-              <div className="text-sm font-semibold text-red-700 dark:text-red-300">{deleteResponse.error}</div>
-            ) : (
+            {deleteResponse.error && (
+              <div className="mb-3 text-sm font-semibold text-red-700 dark:text-red-300">{deleteResponse.error}</div>
+            )}
+            {Boolean(deleteResponse.results?.length) && (
               <>
                 <div className="mb-3 flex flex-wrap items-center gap-4 text-sm text-gray-700 dark:text-gray-200">
                   <span><strong>{deleteResponse.attempted}</strong> attempted</span>
@@ -839,6 +945,7 @@ export default function CCBEventOccurrenceDeletePage() {
                           <td className="whitespace-nowrap px-6 py-4 text-sm text-gray-900 dark:text-white">
                             {formatEventDate(result.occurrence)}
                             <div className="font-mono text-xs text-gray-500 dark:text-gray-400">occurrence {result.occurrence}</div>
+                            {result.error_message && <div className="text-xs text-red-700 dark:text-red-300">{result.error_message}</div>}
                           </td>
                         </tr>
                       ))}
@@ -857,7 +964,7 @@ export default function CCBEventOccurrenceDeletePage() {
           <div className="max-h-[90vh] w-full max-w-3xl overflow-hidden rounded-lg bg-white shadow-xl dark:bg-gray-800">
             <div className="border-b border-gray-200 p-4 dark:border-gray-700">
               <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Final Review Before Delete</h2>
-              <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">Radius will send one DELETE request per selected occurrence.</p>
+              <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">Radius will send one DELETE request per selected occurrence, {DELETE_BATCH_SIZE} at a time. Keep the page open until it finishes.</p>
             </div>
             <div className="max-h-[55vh] overflow-y-auto p-4">
               <ul className="divide-y divide-gray-200 rounded-lg border border-gray-200 dark:divide-gray-700 dark:border-gray-700">

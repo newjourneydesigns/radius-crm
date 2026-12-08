@@ -1,5 +1,16 @@
 [
   {
+    "date": "2026-12-08",
+    "date_display": "December 8, 2026",
+    "date_iso": "2026-12-08",
+    "id": "ccb-event-management-large-deletes",
+    "type": "fix",
+    "category": "CCB Event Management",
+    "page": "/admin/ccb-event-occurrence-delete",
+    "description": "CCB Event Management can now delete a large selection in one go. Deleting 70 events at once failed with \"The string did not match the expected pattern\" because the request ran longer than the server allows, and some events were deleted before it was cut off. The page now works through the selection five events at a time, shows how far along it is, takes deleted events off the list as it goes, and searches many circles the same way. If it does stop partway, it tells you how many finished.",
+    "version": "2.61.3"
+  },
+  {
     "date": "2026-12-02",
     "date_display": "December 2, 2026",
     "date_iso": "2026-12-02",
