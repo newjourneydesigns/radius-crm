@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import { verifyAdminAccessDemo } from '../../../lib/auth-middleware';
-import { getUserFromAuthHeader, getRequestUserClient } from '../../../lib/server-supabase';
+import { verifyAdminAccessDemo, requireRadiusAdmin } from '../../../lib/auth-middleware';
+import { getRequestUserClient } from '../../../lib/server-supabase';
 import { extractCcbGroupId } from '../../../lib/ccbGroupId';
 import { createCCBClient } from '../../../lib/ccb/ccb-client';
 import { getCCBRequestContext } from '../../../lib/ccb/ccb-api-gateway';
@@ -231,10 +231,8 @@ export async function GET(request: NextRequest) {
 // Mass update selected fields for multiple circle leaders
 export async function PATCH(request: NextRequest) {
   try {
-    const user = await getUserFromAuthHeader(request);
-    if (!user) {
-      return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
-    }
+    const denied = await requireRadiusAdmin(request);
+    if (denied) return denied;
 
     const body = await request.json();
     const { leaderIds, field, value } = body;

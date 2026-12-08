@@ -47,3 +47,15 @@ export async function verifyAdminAccess(request: NextRequest) {
 export async function verifyAdminAccessDemo(request: NextRequest) {
   return verifyAdminAccess(request);
 }
+
+/**
+ * Write guard for shared CRM data: only ACPD/admin accounts may change it;
+ * everyone else signed in is a read-only viewer. Returns a ready error
+ * response to send back, or null when the caller is an admin.
+ */
+export async function requireRadiusAdmin(request: NextRequest): Promise<Response | null> {
+  const { isAdmin, user, error } = await verifyAdminAccess(request);
+  if (isAdmin) return null;
+  const status = user || error === 'Admin access required' ? 403 : 401;
+  return Response.json({ error: error || 'Admin access required' }, { status });
+}

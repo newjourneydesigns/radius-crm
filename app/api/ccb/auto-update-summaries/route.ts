@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireRadiusAdmin } from '../../../../lib/auth-middleware';
 import { createClient } from '@supabase/supabase-js';
-import { getUserFromAuthHeader } from '../../../../lib/server-supabase';
 import { DateTime } from 'luxon';
 import { createCCBClient, CCBCircuitBreakerError } from '../../../../lib/ccb/ccb-client';
 import { getCCBRequestContext } from '../../../../lib/ccb/ccb-api-gateway';
@@ -42,12 +42,10 @@ type ConflictItem = {
  * }
  */
 export async function POST(request: NextRequest) {
-  try {
-    const user = await getUserFromAuthHeader(request);
-    if (!user) {
-      return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
-    }
+  const denied = await requireRadiusAdmin(request);
+  if (denied) return denied;
 
+  try {
     const body = await request.json();
     const { week_start_date, week_end_date, leader_ids, is_current_week } = body as {
       week_start_date: string;

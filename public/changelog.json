@@ -3,6 +3,17 @@
     "date": "2026-12-08",
     "date_display": "December 8, 2026",
     "date_iso": "2026-12-08",
+    "id": "viewers-read-only",
+    "type": "improvement",
+    "category": "Security",
+    "page": "/dashboard",
+    "description": "Only ACPD and admin accounts can now change shared leader data: leader details, notes, connections, visits, scorecards, evaluations, event summary reviews, campaigns, reference lists, and leader-facing content. Everyone else can still see all of it, and can still edit their own boards, notebook, to-dos, Today page, and notification settings. Nobody can change their own role.",
+    "version": "2.62.0"
+  },
+  {
+    "date": "2026-12-08",
+    "date_display": "December 8, 2026",
+    "date_iso": "2026-12-08",
     "id": "dashboard-latest-note-all-leaders",
     "type": "fix",
     "category": "Dashboard",

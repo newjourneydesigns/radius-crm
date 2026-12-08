@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireRadiusAdmin } from '../../../../../lib/auth-middleware';
 import { createServiceSupabaseClient, getUserFromAuthHeader } from '../../../../../lib/server-supabase';
 import { createCCBClient } from '../../../../../lib/ccb/ccb-client';
 import { getCCBRequestContext } from '../../../../../lib/ccb/ccb-api-gateway';
@@ -16,6 +17,9 @@ export const dynamic = 'force-dynamic';
 // costs nothing extra here and feeds the under-18 gate on the campaign's send
 // paths.
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+  const denied = await requireRadiusAdmin(req);
+  if (denied) return denied;
+
   const user = await getUserFromAuthHeader(req);
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
