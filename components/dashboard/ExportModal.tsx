@@ -198,7 +198,7 @@ ${leaders.map((leader) => buildLeaderBlock(leader)).join('\n\n')}`;
       }}
     >
       <div 
-        className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl max-w-4xl w-full max-h-[90vh] flex flex-col border border-gray-200/20 dark:border-gray-700/50 transform transition-all animate-in zoom-in-95 duration-200 overflow-hidden"
+        className="modal-glass rounded-xl max-w-4xl w-full max-h-[90vh] flex flex-col transform transition-all animate-in zoom-in-95 duration-200 overflow-hidden"
         onClick={(e) => e.stopPropagation()}
         style={{
           position: 'relative',

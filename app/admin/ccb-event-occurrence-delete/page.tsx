@@ -960,8 +960,8 @@ export default function CCBEventOccurrenceDeletePage() {
 
       {reviewOpen && (
         <BodyPortal>
-        <div className="fixed inset-0 z-[10050] flex items-center justify-center bg-black/50 p-4">
-          <div className="max-h-[90vh] w-full max-w-3xl overflow-hidden rounded-lg bg-white shadow-xl dark:bg-gray-800">
+        <div className="fixed inset-0 z-[10050] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+          <div className="max-h-[90vh] w-full max-w-3xl overflow-hidden rounded-xl modal-glass">
             <div className="border-b border-gray-200 p-4 dark:border-gray-700">
               <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Final Review Before Delete</h2>
               <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">Radius will send one DELETE request per selected occurrence, {DELETE_BATCH_SIZE} at a time. Keep the page open until it finishes.</p>
