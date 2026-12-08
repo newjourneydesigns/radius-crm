@@ -1,11 +1,16 @@
 'use client';
 
 import { createContext, useCallback, useContext, useMemo, useState } from 'react';
-import AddNoteModal from '../components/dashboard/AddNoteModal';
-import QuickConnectionModal from '../components/modals/QuickConnectionModal';
-import AddPrayerModal from '../components/modals/AddPrayerModal';
-import SetFollowUpModal from '../components/modals/SetFollowUpModal';
-import AddCardModal from '../components/modals/AddCardModal';
+import dynamic from 'next/dynamic';
+
+// Loaded on first use so every page doesn't ship (or mount) five modals that
+// are closed almost all the time. AddCardModal in particular queried the last
+// used board's columns and labels on every page load while closed.
+const AddNoteModal = dynamic(() => import('../components/dashboard/AddNoteModal'), { ssr: false });
+const QuickConnectionModal = dynamic(() => import('../components/modals/QuickConnectionModal'), { ssr: false });
+const AddPrayerModal = dynamic(() => import('../components/modals/AddPrayerModal'), { ssr: false });
+const SetFollowUpModal = dynamic(() => import('../components/modals/SetFollowUpModal'), { ssr: false });
+const AddCardModal = dynamic(() => import('../components/modals/AddCardModal'), { ssr: false });
 
 export type QuickActionId = 'note' | 'connection' | 'followup' | 'prayer' | 'card';
 
@@ -95,8 +100,14 @@ export const useQuickActions = () => {
  */
 export function QuickActionsProvider({ children }: { children: React.ReactNode }) {
   const [active, setActive] = useState<QuickActionId | null>(null);
+  // A modal mounts the first time it's opened and then stays mounted, so its
+  // close animation and any in-progress draft behave exactly as before.
+  const [mounted, setMounted] = useState<ReadonlySet<QuickActionId>>(() => new Set());
 
-  const open = useCallback((id: QuickActionId) => setActive(id), []);
+  const open = useCallback((id: QuickActionId) => {
+    setMounted(prev => (prev.has(id) ? prev : new Set(prev).add(id)));
+    setActive(id);
+  }, []);
   const close = useCallback(() => setActive(null), []);
 
   const value = useMemo(() => ({ open, actions: QUICK_ACTIONS }), [open]);
@@ -104,11 +115,11 @@ export function QuickActionsProvider({ children }: { children: React.ReactNode }
   return (
     <QuickActionsContext.Provider value={value}>
       {children}
-      <AddNoteModal isOpen={active === 'note'} onClose={close} />
-      <QuickConnectionModal isOpen={active === 'connection'} onClose={close} />
-      <AddPrayerModal isOpen={active === 'prayer'} onClose={close} />
-      <SetFollowUpModal isOpen={active === 'followup'} onClose={close} />
-      <AddCardModal isOpen={active === 'card'} onClose={close} />
+      {mounted.has('note') && <AddNoteModal isOpen={active === 'note'} onClose={close} />}
+      {mounted.has('connection') && <QuickConnectionModal isOpen={active === 'connection'} onClose={close} />}
+      {mounted.has('prayer') && <AddPrayerModal isOpen={active === 'prayer'} onClose={close} />}
+      {mounted.has('followup') && <SetFollowUpModal isOpen={active === 'followup'} onClose={close} />}
+      {mounted.has('card') && <AddCardModal isOpen={active === 'card'} onClose={close} />}
     </QuickActionsContext.Provider>
   );
 }

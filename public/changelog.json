@@ -3,6 +3,17 @@
     "date": "2026-12-08",
     "date_display": "December 8, 2026",
     "date_iso": "2026-12-08",
+    "id": "lazy-quick-add-modals",
+    "type": "improvement",
+    "category": "Performance",
+    "page": "/dashboard",
+    "description": "Pages load a little lighter. The five quick-add windows (note, connection, follow-up, prayer, card) now load the first time you open one instead of on every page, and the Add a Card window no longer looks up your last board's lists and labels in the background while it's closed.",
+    "version": "2.61.6"
+  },
+  {
+    "date": "2026-12-08",
+    "date_display": "December 8, 2026",
+    "date_iso": "2026-12-08",
     "id": "dashboard-latest-note-all-leaders",
     "type": "fix",
     "category": "Dashboard",
