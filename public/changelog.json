@@ -3,6 +3,17 @@
     "date": "2026-12-08",
     "date_display": "December 8, 2026",
     "date_iso": "2026-12-08",
+    "id": "remove-unused-pwa-package",
+    "type": "fix",
+    "category": "Security",
+    "page": "/update-log",
+    "description": "Removed an unused offline-install add-on and refreshed a batch of behind-the-scenes packages to close their known security holes. The app still installs to your home screen and works offline exactly as before.",
+    "version": "2.61.8"
+  },
+  {
+    "date": "2026-12-08",
+    "date_display": "December 8, 2026",
+    "date_iso": "2026-12-08",
     "id": "csv-import-quotes-and-times",
     "type": "fix",
     "category": "Import",
