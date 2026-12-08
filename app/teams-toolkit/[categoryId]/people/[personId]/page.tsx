@@ -99,11 +99,12 @@ function ServeStatCard({
   );
 }
 
-export default async function TeamPersonPage({
-  params,
-}: {
-  params: { categoryId: string; personId: string };
-}) {
+export default async function TeamPersonPage(
+  props: {
+    params: Promise<{ categoryId: string; personId: string }>;
+  }
+) {
+  const params = await props.params;
   const leader = await getSessionLeader();
   if (!leader) redirect('/teams-toolkit/');
 

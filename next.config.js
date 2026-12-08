@@ -2,20 +2,13 @@
 const nextConfig = {
   // Remove static export for now since we have dynamic routes with database dependencies
   trailingSlash: true,
-  // ESLint and TypeScript are enforced in CI (.github/workflows/ci.yml), which
-  // gates every PR. The build still type-checks; skipping lint here keeps
-  // Netlify build minutes down since CI already ran it.
-  eslint: {
-    ignoreDuringBuilds: true
-  },
+  // Types are checked by `next build`; ESLint runs in CI (.github/workflows/ci.yml).
   images: {
     unoptimized: true
   },
-  experimental: {
-    // node-ical (ICS calendar parsing) doesn't survive webpack bundling —
-    // load it from node_modules at runtime instead.
-    serverComponentsExternalPackages: ['node-ical']
-  },
+  // node-ical (ICS calendar parsing) doesn't survive bundling —
+  // load it from node_modules at runtime instead.
+  serverExternalPackages: ['node-ical'],
   env: {
     // Exposed to the browser at build time
     NEXT_PUBLIC_APP_VERSION:

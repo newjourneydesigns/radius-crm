@@ -5,7 +5,7 @@ import { getCCBRequestContext } from '../../../../../lib/ccb/ccb-api-gateway';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, _ctx: { params: Promise<{ id: string }> }) {
   const user = await getUserFromAuthHeader(req);
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 

@@ -12,11 +12,12 @@ export const dynamic = 'force-dynamic';
  * session-protected, but renders its own hero because CircleChrome only shows
  * the tab bar for the five primary tabs (events/roster/inbox/resources/settings).
  */
-export default function CircleSummaryHelpPage({
-  params,
-}: {
-  params: { ccbGroupId: string };
-}) {
+export default async function CircleSummaryHelpPage(
+  props: {
+    params: Promise<{ ccbGroupId: string }>;
+  }
+) {
+  const params = await props.params;
   const groupId = params.ccbGroupId;
   const eventsHref = `/circle-leader-toolkit/${groupId}/events`;
 

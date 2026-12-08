@@ -23,16 +23,21 @@ export const dynamic = 'force-dynamic';
  * real-name flash. The pathname-dependent chrome lives in the StudentChrome
  * client island.
  */
-export default async function StudentLeaderLayout({
-  children,
-  params,
-}: {
-  children: ReactNode;
-  params: { studentLeaderId: string };
-}) {
+export default async function StudentLeaderLayout(
+  props: {
+    children: ReactNode;
+    params: Promise<{ studentLeaderId: string }>;
+  }
+) {
+  const params = await props.params;
+
+  const {
+    children
+  } = props;
+
   // On the dedicated student host the toolkit is served at the root, so
   // redirects drop the /student-toolkit prefix instead of eating a 308.
-  const hostname = (headers().get('host') || '').split(':')[0];
+  const hostname = ((await headers()).get('host') || '').split(':')[0];
   const cleanHost = isStudentToolkitHostName(hostname);
 
   const leader = await getSessionStudentLeader();

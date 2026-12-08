@@ -23,7 +23,8 @@ async function requireAdmin(req: NextRequest) {
 // POST /api/campaigns/[id]/reconcile
 // Pulls group participants and form responses from CCB, reconciles them,
 // persists results to follow_up_campaign_people, and updates aggregate counts.
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const auth = await requireAdmin(req);
   if (auth.response) return auth.response;
 

@@ -11,10 +11,8 @@ function serviceClient() {
 }
 
 // GET /api/blog/[id] — fetch by id or slug
-export async function GET(
-  _req: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function GET(_req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const supabase = serviceClient();
   const { id } = params;
 
@@ -33,10 +31,8 @@ export async function GET(
 }
 
 // PUT /api/blog/[id] — update article
-export async function PUT(
-  req: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function PUT(req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const { isAdmin, error: adminError } = await verifyAdminAccessDemo(req);
   if (!isAdmin) {
     return NextResponse.json({ error: adminError || 'Admin access required' }, { status: 403 });
@@ -66,10 +62,8 @@ export async function PUT(
 }
 
 // DELETE /api/blog/[id] — delete article
-export async function DELETE(
-  req: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function DELETE(req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const { isAdmin, error: adminError } = await verifyAdminAccessDemo(req);
   if (!isAdmin) {
     return NextResponse.json({ error: adminError || 'Admin access required' }, { status: 403 });

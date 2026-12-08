@@ -1,7 +1,7 @@
 'use client';
 
 import Link from "next/link";
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, type ReactElement } from "react";
 import { usePathname } from "next/navigation";
 import { Bug, Lightbulb } from "lucide-react";
 import { useAuth } from "../../contexts/AuthContext";
@@ -106,7 +106,7 @@ const SearchIcon = () => (
 );
 
 /* Map each selectable slot destination to its tab-bar icon. */
-const MOBILE_TAB_ICONS: Record<string, ({ active }: { active?: boolean }) => JSX.Element> = {
+const MOBILE_TAB_ICONS: Record<string, ({ active }: { active?: boolean }) => ReactElement> = {
   today: TodayIcon,
   events: CalendarIcon,
   circles: CirclesTabIcon,
@@ -412,7 +412,7 @@ export default function MobileNavigation({
       if (!opt) return null;
       return { id: opt.id, name: opt.name, href: opt.href, Icon: MOBILE_TAB_ICONS[opt.id] ?? MoreTabIcon };
     })
-    .filter((t): t is { id: string; name: string; href: string; Icon: ({ active }: { active?: boolean }) => JSX.Element } => Boolean(t));
+    .filter((t): t is { id: string; name: string; href: string; Icon: ({ active }: { active?: boolean }) => ReactElement } => Boolean(t));
   const leftTabs = slotTabs.slice(0, 2);
   const rightTabs = slotTabs.slice(2, 3);
 

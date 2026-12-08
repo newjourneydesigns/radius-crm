@@ -136,7 +136,7 @@ function BoardPage() {
 
   const noteRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const noteSaveTimer = useRef<ReturnType<typeof setTimeout>>();
+  const noteSaveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const newCardRef = useRef<HTMLInputElement>(null);
   const newColRef = useRef<HTMLInputElement>(null);

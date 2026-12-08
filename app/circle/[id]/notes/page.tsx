@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef, type ReactElement } from 'react';
 import { useParams } from 'next/navigation';
 import { supabase, type Note, type NoteTemplate } from '../../../../lib/supabase';
 import { useNoteTemplates } from '../../../../hooks/useNoteTemplates';
@@ -23,10 +23,10 @@ const stripHtml = (html: string): string =>
 const isHtmlContent = (content: string): boolean =>
   Boolean(content) && /<[a-z][\s\S]*?>/i.test(content);
 
-const linkifyText = (text: string): (string | JSX.Element)[] => {
+const linkifyText = (text: string): (string | ReactElement)[] => {
   if (!text) return [text];
   const pattern = /\[([^\]]+)\]\((https?:\/\/[^)]+|mailto:[^)]+)\)|https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)'"]/g;
-  const elements: (string | JSX.Element)[] = [];
+  const elements: (string | ReactElement)[] = [];
   let lastIndex = 0;
   let match;
   let i = 0;
