@@ -6,8 +6,8 @@ import { Suspense } from 'react';
 
 function AuthErrorContent() {
   const searchParams = useSearchParams();
-  const error = searchParams.get('error');
-  const description = searchParams.get('description');
+  const error = searchParams?.get('error');
+  const description = searchParams?.get('description');
 
   const getErrorMessage = () => {
     switch (error) {

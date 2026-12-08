@@ -39,7 +39,7 @@ const compressImage = (file: File): Promise<Blob> =>
 
 export default function PublicFormPage() {
   const params = useParams();
-  const slug = params.slug as string;
+  const slug = params?.slug as string;
 
   const [form, setForm] = useState<BoardForm | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});

@@ -29,7 +29,7 @@ function BoardPage() {
   const params = useParams();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const boardId = params.id as string;
+  const boardId = params?.id as string;
   const { user } = useAuth();
   const {
     board, fetchBoard, updateBoard, deleteBoard: deleteBoardFn,
@@ -205,7 +205,7 @@ function BoardPage() {
 
   // Open card from ?card= query param (e.g. deep-linked from Today page)
   useEffect(() => {
-    const cardParam = searchParams.get('card');
+    const cardParam = searchParams?.get('card');
     if (!cardParam || !board) return;
     const card = board.cards.find(c => c.id === cardParam);
     if (card) openCardDetail(card);
@@ -645,7 +645,7 @@ function BoardPage() {
 
   // Auto-open card from URL query param (e.g. from calendar click)
   useEffect(() => {
-    const cardId = searchParams.get('card');
+    const cardId = searchParams?.get('card');
     if (cardId && board && !selectedCard) {
       const card = board.cards.find(c => c.id === cardId);
       if (card) {

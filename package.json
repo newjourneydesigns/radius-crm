@@ -1,6 +1,6 @@
 {
   "name": "radius",
-  "version": "2.61.6",
+  "version": "2.61.7",
   "private": true,
   "engines": {
     "node": ">=20.19.0"
@@ -9,7 +9,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint",
+    "lint": "next lint --dir app --dir components --dir hooks --dir lib --dir contexts --dir pages",
+    "typecheck": "tsc --noEmit --incremental false",
     "version:patch": "npm version patch",
     "version:minor": "npm version minor",
     "version:major": "npm version major",
@@ -20,8 +21,7 @@
     "backfill:summer-circle-times": "npx ts-node scripts/backfill-summer-circle-times.ts",
     "provision:starter-boards": "npx ts-node scripts/provision-starter-boards.ts",
     "verify:group-search": "npx ts-node scripts/verify-group-search.ts",
-    "test": "vitest run",
-    "typecheck": "scripts/check-type-baseline.sh"
+    "test": "vitest run"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

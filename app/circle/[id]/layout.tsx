@@ -83,7 +83,7 @@ export default function CircleLeaderLayout({
   params: { id: string };
 }) {
   const { isAdmin } = useAuth();
-  const pathname = usePathname().replace(/\/$/, '');
+  const pathname = (usePathname() ?? '').replace(/\/$/, '');
   const id = params.id;
 
   const [banners, setBanners] = useState<UpcomingBanner[]>([]);
