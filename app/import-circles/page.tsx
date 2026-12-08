@@ -546,7 +546,10 @@ export default function ImportCirclesPage() {
   const runFieldUpdate = async () => {
     const res = await fetch('/api/circle-leaders', {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+      },
       body: JSON.stringify({
         leaderIds: Array.from(massUpdateSelected),
         field: massUpdateField,

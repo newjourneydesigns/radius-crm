@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import ProtectedRoute from '../../components/ProtectedRoute';
+import { supabase } from '../../lib/supabase';
 import Link from 'next/link';
 import { useToast } from '../../components/ui/ToastProvider';
 
@@ -19,6 +20,11 @@ interface ImportResult {
   success: number;
   failed: number;
   errors: string[];
+}
+
+async function getAccessToken(): Promise<string | null> {
+  const { data } = await supabase.auth.getSession();
+  return data.session?.access_token ?? null;
 }
 
 const DB_FIELDS = [
@@ -152,9 +158,13 @@ export default function ImportPage() {
     setMassUpdateLoading(true);
     setMassUpdateResult(null);
     try {
+      const token = await getAccessToken();
       const res = await fetch('/api/circle-leaders', {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
         body: JSON.stringify({
           leaderIds: Array.from(massUpdateSelected),
           field: massUpdateField,
@@ -427,6 +437,7 @@ export default function ImportPage() {
     let successCount = 0;
     
     try {
+      const token = await getAccessToken();
       for (let i = 0; i < csvData.length; i++) {
         const row = csvData[i];
         
@@ -452,6 +463,7 @@ export default function ImportPage() {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
+              ...(token ? { Authorization: `Bearer ${token}` } : {}),
             },
             body: JSON.stringify(circleLeader),
           });

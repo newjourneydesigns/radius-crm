@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { verifyAdminAccess } from '../../../../lib/auth-middleware';
 import { createCCBClient } from '../../../../lib/ccb/ccb-client';
 import { getCCBRequestContext } from '../../../../lib/ccb/ccb-api-gateway';
 
@@ -52,6 +53,11 @@ function getServiceSupabase() {
 
 export async function POST(request: NextRequest) {
   try {
+    const { isAdmin, error: authError } = await verifyAdminAccess(request);
+    if (!isAdmin) {
+      return NextResponse.json({ error: authError || 'Admin access required' }, { status: 403 });
+    }
+
     const ctx = await getCCBRequestContext(request, {
       module: 'CCB v2 Migration',
       action: 'Sync Custom Field Definitions',
