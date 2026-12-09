@@ -4,7 +4,8 @@ import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { supabase, ConnectionType } from '../../lib/supabase';
 import { useAuth } from '../../contexts/AuthContext';
-import { formatDateOnlyForDisplay, getTodayDateString } from '../../lib/dateUtils';
+import { getTodayDateString } from '../../lib/dateUtils';
+import { logConnections, LogConnectionsError } from '../../lib/logConnections';
 import { clearTodayCache } from '../../hooks/useTodayData';
 
 interface LogConnectionModalProps {
@@ -134,63 +135,27 @@ export default function LogConnectionModal({
     setError('');
 
     try {
-      // Find the connection type name
       const connectionType = connectionTypes.find(type => type.id.toString() === formData.connectionTypeId);
-      const connectionTypeName = connectionType?.name || 'Unknown';
-
-      // Save connection to database
-      const { error: connectionError } = await supabase
-        .from('connections')
-        .insert({
-          circle_leader_id: circleLeaderId,
-          date_of_connection: formData.date,
-          connection_type_id: parseInt(formData.connectionTypeId),
-          note: formData.note.trim() || null
-        })
-        .select('*')
-        .single();
-
-      if (connectionError) {
-        console.warn('Could not save to connections table:', connectionError);
-        // Continue with note creation even if connections table doesn't exist
-      }
-
-      // Create a formatted note entry
-      const noteContent = `Connection on ${formatDateOnlyForDisplay(formData.date)} via ${connectionTypeName}${formData.note.trim() ? `: ${formData.note.trim()}` : ''}`;
-
-      // Add note to the notes table
-      const { error: noteError } = await supabase
-        .from('notes')
-        .insert({
-          circle_leader_id: circleLeaderId,
-          content: noteContent,
-          user_id: user?.id || null // Include the user ID for tracking who logged the connection
-        });
-
-      if (noteError) {
-        console.error('Error saving note:', noteError);
-        setError('Failed to save connection note. Please try again.');
-        return;
-      }
-
-      // Update last_connection field on circle_leaders table (if the column exists)
-      await supabase
-        .from('circle_leaders')
-        .update({
-          last_connection: formData.date,
-          last_check_in_date: formData.date
-        })
-        .eq('id', circleLeaderId);
+      await logConnections(supabase, {
+        leaderIds: [circleLeaderId],
+        date: formData.date,
+        connectionTypeId: parseInt(formData.connectionTypeId),
+        connectionTypeName: connectionType?.name || 'Unknown',
+        note: formData.note,
+        userId: user?.id || null,
+      });
 
       // Bust Today cache and notify any subscribed page (Connection Tracker) to reload
       clearTodayCache();
       window.dispatchEvent(new CustomEvent('radius:connection-saved'));
       onConnectionLogged?.();
       onClose();
-
     } catch (error) {
-      console.error('Error saving connection:', error);
-      setError('Failed to save connection. Please try again.');
+      setError(error instanceof LogConnectionsError ? error.message : 'Failed to save connection. Please try again.');
+      if (error instanceof LogConnectionsError && error.connectionsSaved) {
+        clearTodayCache();
+        onConnectionLogged?.();
+      }
     } finally {
       setIsSaving(false);
     }
