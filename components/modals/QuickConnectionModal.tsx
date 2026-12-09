@@ -3,9 +3,12 @@
 import { useState, useEffect } from 'react';
 import Modal from '../ui/Modal';
 import LeaderCombobox from '../ui/LeaderCombobox';
+import MultiLeaderPicker from '../ui/MultiLeaderPicker';
+import { useToast } from '../ui/ToastProvider';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../contexts/AuthContext';
-import { formatDateOnlyForDisplay, getTodayDateString } from '../../lib/dateUtils';
+import { getTodayDateString } from '../../lib/dateUtils';
+import { logConnections, LogConnectionsError } from '../../lib/logConnections';
 import { clearTodayCache } from '../../hooks/useTodayData';
 
 interface Leader { id: number; name: string; }
@@ -30,10 +33,14 @@ interface Props {
 }
 
 export default function QuickConnectionModal({ isOpen, onClose, onSaved }: Props) {
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
+  const toast = useToast();
+  // Logging for several leaders at once is an admin tool; viewers keep the
+  // single-leader picker.
+  const canPickMany = isAdmin();
   const [leaders, setLeaders] = useState<Leader[]>([]);
   const [connectionTypes, setConnectionTypes] = useState<ConnectionType[]>(DEFAULT_CONNECTION_TYPES);
-  const [selectedLeaderId, setSelectedLeaderId] = useState('');
+  const [selectedLeaderIds, setSelectedLeaderIds] = useState<number[]>([]);
   const [date, setDate] = useState('');
   const [connectionTypeId, setConnectionTypeId] = useState('');
   const [note, setNote] = useState('');
@@ -44,7 +51,7 @@ export default function QuickConnectionModal({ isOpen, onClose, onSaved }: Props
   useEffect(() => {
     if (!isOpen) return;
     setDate(getTodayDateString());
-    setSelectedLeaderId('');
+    setSelectedLeaderIds([]);
     setConnectionTypeId('');
     setNote('');
     setError('');
@@ -68,47 +75,43 @@ export default function QuickConnectionModal({ isOpen, onClose, onSaved }: Props
   };
 
   const handleSave = async () => {
-    if (!selectedLeaderId || !date || !connectionTypeId) {
+    if (selectedLeaderIds.length === 0 || !date || !connectionTypeId) {
       setError('Please fill in all required fields.');
       return;
     }
     setIsSaving(true);
     setError('');
     try {
-      const leaderId = parseInt(selectedLeaderId);
       const typeId = parseInt(connectionTypeId);
-      const typeName = connectionTypes.find(t => t.id === typeId)?.name || 'Unknown';
-      const formattedDate = formatDateOnlyForDisplay(date);
-
-      await supabase.from('connections').insert({
-        circle_leader_id: leaderId,
-        date_of_connection: date,
-        connection_type_id: typeId,
-        note: note.trim() || null,
+      const { count } = await logConnections(supabase, {
+        leaderIds: selectedLeaderIds,
+        date,
+        connectionTypeId: typeId,
+        connectionTypeName: connectionTypes.find(t => t.id === typeId)?.name || 'Unknown',
+        note,
+        userId: user?.id || null,
       });
-
-      const { error: noteError } = await supabase.from('notes').insert({
-        circle_leader_id: leaderId,
-        content: `Connection on ${formattedDate} via ${typeName}${note.trim() ? `: ${note.trim()}` : ''}`,
-        user_id: user?.id || null,
-      });
-      if (noteError) throw noteError;
-
-      await supabase.from('circle_leaders')
-        .update({ last_connection: date, last_check_in_date: date })
-        .eq('id', leaderId);
 
       clearTodayCache();
       // Notify any subscribed page (Connection Tracker, Today) to reload
       window.dispatchEvent(new CustomEvent('radius:connection-saved'));
+      if (count > 1) toast(`Connection logged for ${count} leaders`, 'success');
       onSaved?.();
       onClose();
-    } catch {
-      setError('Failed to save connection. Please try again.');
+    } catch (err) {
+      setError(err instanceof LogConnectionsError ? err.message : 'Failed to save connection. Please try again.');
+      // Rows already exist: refresh views so they show what was saved.
+      if (err instanceof LogConnectionsError && err.connectionsSaved) {
+        clearTodayCache();
+        window.dispatchEvent(new CustomEvent('radius:connection-saved'));
+      }
     } finally {
       setIsSaving(false);
     }
   };
+
+  const count = selectedLeaderIds.length;
+  const saveLabel = count > 1 ? `Save for ${count} Leaders` : 'Save Connection';
 
   const inputClass = "w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500 dark:bg-gray-700 dark:text-white text-sm";
 
@@ -123,15 +126,30 @@ export default function QuickConnectionModal({ isOpen, onClose, onSaved }: Props
 
         <div>
           <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-            Circle Leader <span className="text-red-500">*</span>
+            {canPickMany ? 'Circle Leaders' : 'Circle Leader'} <span className="text-red-500">*</span>
           </label>
-          <LeaderCombobox
-            leaders={leaders}
-            value={selectedLeaderId}
-            onChange={setSelectedLeaderId}
-            disabled={isSaving}
-            isLoading={isLoading}
-          />
+          {canPickMany ? (
+            <>
+              <MultiLeaderPicker
+                leaders={leaders}
+                value={selectedLeaderIds}
+                onChange={setSelectedLeaderIds}
+                disabled={isSaving}
+                isLoading={isLoading}
+              />
+              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                Add one leader, or several to log the same connection for each.
+              </p>
+            </>
+          ) : (
+            <LeaderCombobox
+              leaders={leaders}
+              value={selectedLeaderIds[0] ? String(selectedLeaderIds[0]) : ''}
+              onChange={id => setSelectedLeaderIds(id ? [parseInt(id)] : [])}
+              disabled={isSaving}
+              isLoading={isLoading}
+            />
+          )}
         </div>
 
         <div>
@@ -187,10 +205,10 @@ export default function QuickConnectionModal({ isOpen, onClose, onSaved }: Props
           </button>
           <button
             onClick={handleSave}
-            disabled={isSaving || !selectedLeaderId || !date || !connectionTypeId}
+            disabled={isSaving || count === 0 || !date || !connectionTypeId}
             className="btn-primary px-4 py-2 rounded-lg text-sm"
           >
-            {isSaving ? 'Saving...' : 'Save Connection'}
+            {isSaving ? 'Saving...' : saveLabel}
           </button>
         </div>
       </div>

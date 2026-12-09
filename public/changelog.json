@@ -1,5 +1,25 @@
 [
   {
+    "date": "2026-12-09",
+    "date_display": "December 9, 2026",
+    "date_iso": "2026-12-09",
+    "id": "bulk-log-connection",
+    "type": "feature",
+    "category": "Connections",
+    "page": "/touchpoint-tracker",
+    "description": "Log a Connection (the + quick action) now lets you add several leaders at once. Everyone you add gets the same date, type, and note, with its own connection and timeline note, so a group check-in or training night takes one entry instead of one per leader. Adding a single leader works exactly as before."
+  },
+  {
+    "date": "2026-12-09",
+    "date_display": "December 9, 2026",
+    "date_iso": "2026-12-09",
+    "id": "backdated-connection-check-in",
+    "type": "fix",
+    "category": "Connections",
+    "page": "/touchpoint-tracker",
+    "description": "Logging a connection with an earlier date no longer pushes a leader's last check-in date backwards. It now only moves forward, so a back-dated entry can't make a leader look less recently contacted. If a connection can't be saved, the message now says whether anything was saved, so you know whether it's safe to try again."
+  },
+  {
     "date": "2026-12-08",
     "date_display": "December 8, 2026",
     "date_iso": "2026-12-08",
