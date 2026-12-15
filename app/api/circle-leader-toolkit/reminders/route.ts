@@ -77,52 +77,72 @@ export async function POST(req: Request) {
     leaders.map((l) => l.ccb_group_id).filter((id): id is number | string => id != null)
   );
 
+  // Pick out the occurrences inside the ~1-hour-after-start window first. Most
+  // ticks find none, and then nothing else is read.
+  type DueEvent = { leader: (typeof leaders)[number]; eventId: string; startDateTime: string; startDate: string; startDt: DateTime };
+  const due: DueEvent[] = [];
   for (const leader of leaders) {
-    try {
-      const calendarEvents = calendarByGroup.get(String(leader.ccb_group_id)) ?? [];
+    for (const e of calendarByGroup.get(String(leader.ccb_group_id)) ?? []) {
+      const startDt = DateTime.fromFormat(e.startDateTime, 'yyyy-LL-dd HH:mm:ss', { zone: TZ });
+      if (!startDt.isValid) continue;
+      const minutesSince = now.diff(startDt, 'minutes').minutes;
+      if (minutesSince < POST_MEETING_MIN_MINUTES || minutesSince > POST_MEETING_MAX_MINUTES) continue;
+      due.push({ leader, eventId: String(e.eventId), startDateTime: e.startDateTime, startDate: e.startDate, startDt });
+    }
+  }
 
-      for (const e of calendarEvents) {
-        const startDt = DateTime.fromFormat(e.startDateTime, 'yyyy-LL-dd HH:mm:ss', {
-          zone: TZ,
-        });
-        if (!startDt.isValid) continue;
-
-        // Only the ~1-hour-after-start window.
-        const minutesSince = now.diff(startDt, 'minutes').minutes;
-        if (minutesSince < POST_MEETING_MIN_MINUTES || minutesSince > POST_MEETING_MAX_MINUTES) {
-          continue;
-        }
-
-        // Already submitted? Nothing to nudge.
-        const { data: submitted } = await supabase
-          .from('circle_event_summaries')
-          .select('id')
-          .eq('leader_id', leader.id)
-          .eq('ccb_event_id', e.eventId)
-          .eq('occurrence', e.startDateTime)
-          .eq('status', 'submitted')
-          .maybeSingle();
-        if (submitted) continue;
-
-        // Already reminded for this occurrence? One email only — never repeat.
+  if (due.length > 0) {
+    // Read what's already submitted and already reminded for these leaders in
+    // two queries, instead of two lookups per due event. A failed read stops
+    // the run: treating it as "nothing sent yet" would email leaders twice.
+    const dueLeaderIds = Array.from(new Set(due.map((d) => d.leader.id)));
+    const since = now.minus({ days: 2 });
+    const [submittedRes, sendsRes] = await Promise.all([
+      supabase
+        .from('circle_event_summaries')
+        .select('leader_id, ccb_event_id, occurrence')
+        .in('leader_id', dueLeaderIds)
+        .eq('status', 'submitted')
+        .gte('occurrence', since.toUTC().toISO()!),
+      supabase
+        .from('circle_reminder_sends')
+        .select('leader_id, ccb_event_id, occurrence_date')
+        .in('leader_id', dueLeaderIds)
         // Include legacy kinds so previously sent rows still dedupe after the
         // reminder was renamed to summary_reminder.
-        const { data: alreadySent } = await supabase
-          .from('circle_reminder_sends')
-          .select('id')
-          .eq('leader_id', leader.id)
-          .in('kind', [REMINDER_KIND, ...LEGACY_REMINDER_KINDS])
-          .eq('ccb_event_id', e.eventId)
-          .eq('occurrence_date', e.startDate)
-          .maybeSingle();
-        if (alreadySent) continue;
+        .in('kind', [REMINDER_KIND, ...LEGACY_REMINDER_KINDS])
+        .gte('occurrence_date', since.toISODate()!),
+    ]);
+    const lookupError = submittedRes.error || sendsRes.error;
+    if (lookupError) {
+      return NextResponse.json({ error: `Reminder lookup failed: ${lookupError.message}` }, { status: 500 });
+    }
+
+    // `occurrence` holds CCB's naive wall-clock string read as UTC (see
+    // events-data.ts), which is what the old `.eq('occurrence', startDateTime)`
+    // matched, so key both sides that way.
+    const naiveAsUtcMs = (value: string) => Date.parse(`${value.replace(' ', 'T')}Z`);
+    const submitted = new Set(
+      (submittedRes.data ?? []).map((r) => `${r.leader_id}|${r.ccb_event_id}|${new Date(r.occurrence).getTime()}`)
+    );
+    const alreadySent = new Set(
+      (sendsRes.data ?? []).map((r) => `${r.leader_id}|${r.ccb_event_id}|${r.occurrence_date}`)
+    );
+
+    for (const d of due) {
+      const { leader } = d;
+      try {
+        // Already submitted? Nothing to nudge.
+        if (submitted.has(`${leader.id}|${d.eventId}|${naiveAsUtcMs(d.startDateTime)}`)) continue;
+        // Already reminded for this occurrence? One email only — never repeat.
+        if (alreadySent.has(`${leader.id}|${d.eventId}|${d.startDate}`)) continue;
 
         const magicUrl = buildMagicLinkUrl(leader.id, '/circle-leader-toolkit/events');
         const result = await sendReminderEmail({
           to: leader.email!,
           leaderName: leader.name,
           kind: REMINDER_KIND,
-          meetingDateLabel: formatMeetingLabel(startDt),
+          meetingDateLabel: formatMeetingLabel(d.startDt),
           magicLinkUrl: magicUrl,
         });
         if (!result.success) {
@@ -132,13 +152,14 @@ export async function POST(req: Request) {
         await supabase.from('circle_reminder_sends').insert({
           leader_id: leader.id,
           kind: REMINDER_KIND,
-          ccb_event_id: e.eventId,
-          occurrence_date: e.startDate,
+          ccb_event_id: d.eventId,
+          occurrence_date: d.startDate,
         });
-        sent.push({ leaderId: leader.id, kind: REMINDER_KIND, eventId: e.eventId, date: e.startDate });
+        alreadySent.add(`${leader.id}|${d.eventId}|${d.startDate}`);
+        sent.push({ leaderId: leader.id, kind: REMINDER_KIND, eventId: d.eventId, date: d.startDate });
+      } catch (e: unknown) {
+        errors.push({ leaderId: leader.id, error: e instanceof Error ? e.message : 'Reminder send failed' });
       }
-    } catch (e: unknown) {
-      errors.push({ leaderId: leader.id, error: e instanceof Error ? e.message : 'CCB fetch failed' });
     }
   }
 

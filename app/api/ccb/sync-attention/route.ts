@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { createCCBClient } from '../../../../lib/ccb/ccb-client';
 import { getCCBRequestContext } from '../../../../lib/ccb/ccb-api-gateway';
 import { getUserFromAuthHeader } from '../../../../lib/server-supabase';
+import { writeOccurrencesWithAttendees, type OccurrenceWithAttendees } from '../../../../lib/meetingOccurrenceWrites';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -153,6 +154,7 @@ export async function POST(request: NextRequest) {
 
   const matchedLeaderIds = new Set<number>();
 
+  const writes: OccurrenceWithAttendees[] = [];
   for (const event of allEvents) {
     const att = event.attendance;
     if (!att || !event.occurDate) continue;
@@ -166,67 +168,38 @@ export async function POST(request: NextRequest) {
     const extraHeadCount = att.headCount || 0;
     const totalCount = (attendeeCount + extraHeadCount) || null;
 
-    try {
-      const { error: occError, data: occ } = await supabase
-        .from('circle_meeting_occurrences')
-        .upsert(
-          {
-            leader_id: leaderId,
-            ccb_event_id: event.eventId || null,
-            meeting_date: event.occurDate,
-            status: att.didNotMeet ? 'did_not_meet' : 'met',
-            headcount: totalCount,
-            regular_count: null,
-            visitor_count: null,
-            source: 'event_summary',
-            raw_payload: {
-              eventId: event.eventId,
-              title: event.title,
-              headCount: att.headCount,
-              didNotMeet: att.didNotMeet,
-              topic: att.topic,
-              notes: att.notes,
-              attendeeCount,
-            },
-            synced_at: new Date().toISOString(),
-          },
-          { onConflict: 'leader_id,meeting_date' }
-        )
-        .select('id')
-        .single();
-
-      if (occError) {
-        console.warn(`⚠️ Upsert failed for event "${event.title}" on ${event.occurDate}:`, occError.message);
-        results.errors++;
-        continue;
-      }
-
-      results.synced++;
-
-      if (occ && att.attendees && att.attendees.length > 0) {
-        await supabase
-          .from('circle_meeting_attendees')
-          .delete()
-          .eq('occurrence_id', occ.id);
-
-        await supabase
-          .from('circle_meeting_attendees')
-          .insert(
-            att.attendees.map((a) => ({
-              occurrence_id: occ.id,
-              ccb_individual_id: a.id || '',
-              name: a.name || 'Unknown',
-              attendance_type: a.status?.toLowerCase().includes('visit')
-                ? 'visitor'
-                : 'regular',
-            }))
-          );
-      }
-    } catch (err: any) {
-      console.error(`Attention sync failed for event "${event.title}":`, err);
-      results.errors++;
-    }
+    writes.push({
+      occurrence: {
+        leader_id: leaderId,
+        ccb_event_id: event.eventId || null,
+        meeting_date: event.occurDate,
+        status: att.didNotMeet ? 'did_not_meet' : 'met',
+        headcount: totalCount,
+        regular_count: null,
+        visitor_count: null,
+        source: 'event_summary',
+        raw_payload: {
+          eventId: event.eventId,
+          title: event.title,
+          headCount: att.headCount,
+          didNotMeet: att.didNotMeet,
+          topic: att.topic,
+          notes: att.notes,
+          attendeeCount,
+        },
+      },
+      attendees: (att.attendees ?? []).map((a) => ({
+        ccb_individual_id: a.id || '',
+        name: a.name || 'Unknown',
+        attendance_type: a.status?.toLowerCase().includes('visit') ? 'visitor' : 'regular',
+      })),
+    });
   }
+
+  // One batched write for every matched meeting instead of three round trips each.
+  const written = await writeOccurrencesWithAttendees(supabase, writes);
+  results.synced += written.synced;
+  results.errors += written.errors + written.attendeeErrors;
 
   results.leadersWithData = matchedLeaderIds.size;
   console.log(`🔄 Attention sync complete:`, results);

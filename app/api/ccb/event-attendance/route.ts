@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { createCCBClient } from '../../../../lib/ccb/ccb-client';
 import { getCCBRequestContext } from '../../../../lib/ccb/ccb-api-gateway';
 import { getUserFromAuthHeader } from '../../../../lib/server-supabase';
+import { writeOccurrencesWithAttendees, type OccurrenceWithAttendees } from '../../../../lib/meetingOccurrenceWrites';
 
 export const dynamic = 'force-dynamic';
 
@@ -395,7 +396,7 @@ async function recordAttendance(
   // Pre-load all circle leaders once so we can match per-event.
   const { data: allLeaders } = await supabase
     .from('circle_leaders')
-    .select('id, name');
+    .select('id, name, circle_name');
 
   if (!allLeaders || allLeaders.length === 0) return;
 
@@ -422,71 +423,55 @@ async function recordAttendance(
     }
   }
 
+  // Keep circle_name in sync with the CCB event title (e.g. "FMT | S3 | Casey
+  // and Ashley Bates"). Only leaders whose name actually changed are written,
+  // instead of one update per event every time.
+  const circleNameById = new Map(allLeaders.map((l: { id: number; circle_name?: string | null }) => [l.id, l.circle_name ?? null]));
+  const renames = new Map<number, string>();
   for (const { leaderId, event } of Array.from(bestPerOccurrence.values())) {
-    // Keep circle_name in sync with the CCB event title (e.g. "FMT | S3 | Casey and Ashley Bates")
-    if (event.title) {
-      await supabase
-        .from('circle_leaders')
-        .update({ circle_name: event.title })
-        .eq('id', leaderId);
-    }
+    if (event.title && circleNameById.get(leaderId) !== event.title) renames.set(leaderId, event.title);
+  }
+  for (const [leaderId, circleName] of Array.from(renames)) {
+    await supabase.from('circle_leaders').update({ circle_name: circleName }).eq('id', leaderId);
+  }
 
+  const writes: OccurrenceWithAttendees[] = Array.from(bestPerOccurrence.values()).map(({ leaderId, event }) => {
     // Total = tracked attendees + additional headcount (visitors/kids not individually tracked)
     const attendeeCount = event.attendees.length || 0;
     const extraHeadCount = event.headCount || 0;
     const totalCount = (attendeeCount + extraHeadCount) || null;
-
-    const { data: occ, error: occError } = await supabase
-      .from('circle_meeting_occurrences')
-      .upsert(
-        {
-          leader_id: leaderId,
-          ccb_event_id: event.eventId || null,
-          meeting_date: event.date,
-          status: event.didNotMeet ? 'did_not_meet' : 'met',
-          headcount: totalCount,
-          regular_count: null,
-          visitor_count: null,
-          source: 'event_summary',
-          raw_payload: {
-            eventId: event.eventId,
-            title: event.title,
-            headCount: event.headCount,
-            didNotMeet: event.didNotMeet,
-            topic: event.topic,
-            notes: event.notes,
-            prayerRequests: event.prayerRequests,
-            attendeeCount: event.attendees.length,
-          },
-          synced_at: new Date().toISOString(),
+    return {
+      occurrence: {
+        leader_id: leaderId,
+        ccb_event_id: event.eventId || null,
+        meeting_date: event.date,
+        status: event.didNotMeet ? 'did_not_meet' : 'met',
+        headcount: totalCount,
+        regular_count: null,
+        visitor_count: null,
+        source: 'event_summary',
+        raw_payload: {
+          eventId: event.eventId,
+          title: event.title,
+          headCount: event.headCount,
+          didNotMeet: event.didNotMeet,
+          topic: event.topic,
+          notes: event.notes,
+          prayerRequests: event.prayerRequests,
+          attendeeCount: event.attendees.length,
         },
-        { onConflict: 'leader_id,meeting_date' }
-      )
-      .select('id')
-      .single();
+      },
+      attendees: event.attendees.map((a) => ({
+        ccb_individual_id: a.id || '',
+        name: a.name || 'Unknown',
+        attendance_type: a.status?.toLowerCase().includes('visit') ? 'visitor' : 'regular',
+      })),
+    };
+  });
 
-    if (occError) {
-      console.warn(`⚠️ Attendance upsert failed for ${event.date}:`, occError.message);
-      continue;
-    }
-
-    if (occ && event.attendees.length > 0) {
-      await supabase
-        .from('circle_meeting_attendees')
-        .delete()
-        .eq('occurrence_id', occ.id);
-
-      await supabase.from('circle_meeting_attendees').insert(
-        event.attendees.map((a) => ({
-          occurrence_id: occ.id,
-          ccb_individual_id: a.id || '',
-          name: a.name || 'Unknown',
-          attendance_type: a.status?.toLowerCase().includes('visit')
-            ? 'visitor'
-            : 'regular',
-        }))
-      );
-    }
+  const written = await writeOccurrencesWithAttendees(supabase, writes);
+  if (written.errors || written.attendeeErrors) {
+    console.warn(`⚠️ Attendance write-through: ${written.errors} occurrence and ${written.attendeeErrors} attendee write(s) failed`);
   }
 
   console.log(

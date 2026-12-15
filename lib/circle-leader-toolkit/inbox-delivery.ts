@@ -9,7 +9,8 @@
  */
 
 import { createServiceSupabaseClient } from '../server-supabase';
-import { buildCircleSummaryUrl, deliverLeaderPush } from './push';
+import { buildCircleSummaryUrl, deliverLeaderPush, loadEnabledLeaderSubscriptions } from './push';
+import { mapWithConcurrency } from '../mapWithConcurrency';
 
 export type TargetType = 'all' | 'campus' | 'acpd' | 'leader' | 'filter';
 
@@ -170,6 +171,8 @@ export async function insertRevision({
   if (error) throw error;
 }
 
+const PUSH_CONCURRENCY = 10;
+
 async function sendInboxPushes(
   message: { id: string; title: string },
   recipients: Array<{ id: string; leader_id: number | string }>,
@@ -186,30 +189,35 @@ async function sendInboxPushes(
     .eq('inbox_push_enabled', true);
   const enabledLeaderIds = new Set((prefs || []).map((pref: any) => String(pref.leader_id)));
 
-  await Promise.all(
-    recipients
-      .filter((recipient) => enabledLeaderIds.has(String(recipient.leader_id)))
-      .map((recipient) => {
-        const leader = leadersById.get(String(recipient.leader_id));
-        const groupId = leader?.ccb_group_id ? String(leader.ccb_group_id) : 'events';
-        return deliverLeaderPush(
-          {
-            notification_type: 'inbox_message',
-            leader_id: recipient.leader_id,
-            inbox_recipient_id: recipient.id,
-            message_id: message.id,
-          },
-          {
-            title: 'New message in Circle Leader Toolkit',
-            body: `You have a new message: ${message.title}`,
-            url: buildCircleSummaryUrl(`/circle-leader-toolkit/${encodeURIComponent(groupId)}/inbox`),
-            tag: `circle-inbox-${recipient.id}`,
-          }
-        ).catch((error) => {
-          console.warn('[circle-summary-inbox] push failed:', error?.message || error);
-        });
-      })
-  );
+  const optedIn = recipients.filter((recipient) => enabledLeaderIds.has(String(recipient.leader_id)));
+  if (optedIn.length === 0) return;
+
+  // One read for every opted-in leader's devices, then a bounded number of
+  // sends in flight: a whole-campus message used to open a delivery pipeline
+  // (and a subscription lookup) per leader all at once.
+  const subscriptionsByLeader = await loadEnabledLeaderSubscriptions(optedIn.map((recipient) => recipient.leader_id));
+
+  await mapWithConcurrency(optedIn, PUSH_CONCURRENCY, (recipient) => {
+    const leader = leadersById.get(String(recipient.leader_id));
+    const groupId = leader?.ccb_group_id ? String(leader.ccb_group_id) : 'events';
+    return deliverLeaderPush(
+      {
+        notification_type: 'inbox_message',
+        leader_id: recipient.leader_id,
+        inbox_recipient_id: recipient.id,
+        message_id: message.id,
+      },
+      {
+        title: 'New message in Circle Leader Toolkit',
+        body: `You have a new message: ${message.title}`,
+        url: buildCircleSummaryUrl(`/circle-leader-toolkit/${encodeURIComponent(groupId)}/inbox`),
+        tag: `circle-inbox-${recipient.id}`,
+      },
+      subscriptionsByLeader.get(String(recipient.leader_id)) ?? []
+    ).catch((error) => {
+      console.warn('[circle-summary-inbox] push failed:', error?.message || error);
+    });
+  });
 }
 
 async function replaceRecipients(messageId: string, leaders: LeaderTarget[]) {
