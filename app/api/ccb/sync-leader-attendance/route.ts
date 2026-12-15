@@ -4,6 +4,7 @@ import { createCCBClient } from '../../../../lib/ccb/ccb-client';
 import { getCCBRequestContext } from '../../../../lib/ccb/ccb-api-gateway';
 import { getUserFromAuthHeader } from '../../../../lib/server-supabase';
 import { syncRosterCacheForLeader } from '../../../../lib/ccb/roster-cache';
+import { writeOccurrencesWithAttendees, type OccurrenceWithAttendees } from '../../../../lib/meetingOccurrenceWrites';
 
 export const dynamic = 'force-dynamic';
 
@@ -109,7 +110,8 @@ export async function POST(request: NextRequest) {
       dateRange: { startDate, endDate },
     };
 
-    // Upsert attendance records
+    // Upsert attendance records in one batched write
+    const writes: OccurrenceWithAttendees[] = [];
     for (const event of events) {
       const att = event.attendance;
       if (!event.occurDate) continue;
@@ -118,61 +120,37 @@ export async function POST(request: NextRequest) {
       const extraHeadCount = att?.headCount || 0;
       const totalCount = (attendeeCount + extraHeadCount) || null;
 
-      const { data: occ, error: occError } = await supabase
-        .from('circle_meeting_occurrences')
-        .upsert(
-          {
-            leader_id: leaderId,
-            ccb_event_id: event.eventId || null,
-            meeting_date: event.occurDate,
-            status: att?.didNotMeet ? 'did_not_meet' : 'met',
-            headcount: totalCount,
-            regular_count: null,
-            visitor_count: null,
-            source: 'event_summary',
-            raw_payload: {
-              eventId: event.eventId,
-              title: event.title,
-              headCount: att?.headCount,
-              didNotMeet: att?.didNotMeet,
-              topic: att?.topic,
-              notes: att?.notes,
-              attendeeCount,
-            },
-            synced_at: new Date().toISOString(),
+      writes.push({
+        occurrence: {
+          leader_id: leaderId,
+          ccb_event_id: event.eventId || null,
+          meeting_date: event.occurDate,
+          status: att?.didNotMeet ? 'did_not_meet' : 'met',
+          headcount: totalCount,
+          regular_count: null,
+          visitor_count: null,
+          source: 'event_summary',
+          raw_payload: {
+            eventId: event.eventId,
+            title: event.title,
+            headCount: att?.headCount,
+            didNotMeet: att?.didNotMeet,
+            topic: att?.topic,
+            notes: att?.notes,
+            attendeeCount,
           },
-          { onConflict: 'leader_id,meeting_date' }
-        )
-        .select('id')
-        .single();
-
-      if (occError) {
-        console.warn(`⚠️ Upsert error for ${event.occurDate}:`, occError.message);
-        results.errors++;
-        continue;
-      }
-
-      // Upsert attendees
-      if (occ && att?.attendees && att.attendees.length > 0) {
-        await supabase
-          .from('circle_meeting_attendees')
-          .delete()
-          .eq('occurrence_id', occ.id);
-
-        await supabase.from('circle_meeting_attendees').insert(
-          att.attendees.map((a) => ({
-            occurrence_id: occ.id,
-            ccb_individual_id: a.id || '',
-            name: a.name || 'Unknown',
-            attendance_type: a.status?.toLowerCase().includes('visit')
-              ? 'visitor'
-              : 'regular',
-          }))
-        );
-      }
-
-      results.synced++;
+        },
+        attendees: (att?.attendees ?? []).map((a) => ({
+          ccb_individual_id: a.id || '',
+          name: a.name || 'Unknown',
+          attendance_type: a.status?.toLowerCase().includes('visit') ? 'visitor' : 'regular',
+        })),
+      });
     }
+
+    const written = await writeOccurrencesWithAttendees(supabase, writes);
+    results.synced += written.synced;
+    results.errors += written.errors + written.attendeeErrors;
 
     // Refresh roster cache. Members absent from the fresh CCB roster are
     // deactivated (see roster-cache.ts).

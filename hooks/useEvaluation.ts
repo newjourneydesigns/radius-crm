@@ -218,57 +218,45 @@ export const useEvaluation = () => {
         labelMap[q.key] = q.label;
       }
 
-      // Upsert/delete answers — include question_text
-      for (const q of questions) {
-        const answer = evaluation.answers[q.key];
+      // Save every answer in one upsert and clear unanswered ones in one
+      // delete, instead of a round trip per question. Keys outside the current
+      // question set are legacy answers and keep their key as the label.
+      const now = new Date().toISOString();
+      const answerKeys = new Set([...questions.map(q => q.key), ...Object.keys(evaluation.answers)]);
+      const answeredRows: Array<{ evaluation_id: string; question_key: string; answer: string; question_text: string; updated_at: string }> = [];
+      const clearedKeys: string[] = [];
+      for (const key of Array.from(answerKeys)) {
+        const answer = evaluation.answers[key];
         if (answer === undefined || answer === null) {
-          // Delete if exists
-          await supabase
-            .from('leader_category_answers')
-            .delete()
-            .eq('evaluation_id', evalData.id)
-            .eq('question_key', q.key);
+          clearedKeys.push(key);
         } else {
-          await supabase
-            .from('leader_category_answers')
-            .upsert(
-              {
-                evaluation_id: evalData.id,
-                question_key: q.key,
-                answer,
-                question_text: labelMap[q.key] || q.key,
-                updated_at: new Date().toISOString(),
-              },
-              { onConflict: 'evaluation_id,question_key' }
-            );
+          answeredRows.push({
+            evaluation_id: evalData.id,
+            question_key: key,
+            answer,
+            question_text: labelMap[key] || key,
+            updated_at: now,
+          });
         }
       }
 
-      // Also handle answers for question keys not in current questions (legacy)
-      const questionKeys = new Set(questions.map(q => q.key));
-      for (const [key, answer] of Object.entries(evaluation.answers)) {
-        if (!questionKeys.has(key)) {
-          if (answer === undefined || answer === null) {
-            await supabase
+      const [upsertRes, deleteRes] = await Promise.all([
+        answeredRows.length > 0
+          ? supabase.from('leader_category_answers').upsert(answeredRows, { onConflict: 'evaluation_id,question_key' })
+          : Promise.resolve({ error: null }),
+        clearedKeys.length > 0
+          ? supabase
               .from('leader_category_answers')
               .delete()
               .eq('evaluation_id', evalData.id)
-              .eq('question_key', key);
-          } else {
-            await supabase
-              .from('leader_category_answers')
-              .upsert(
-                {
-                  evaluation_id: evalData.id,
-                  question_key: key,
-                  answer,
-                  question_text: key,
-                  updated_at: new Date().toISOString(),
-                },
-                { onConflict: 'evaluation_id,question_key' }
-              );
-          }
-        }
+              .in('question_key', clearedKeys)
+          : Promise.resolve({ error: null }),
+      ]);
+      const answersError = upsertRes.error || deleteRes.error;
+      if (answersError) {
+        console.error('Error saving evaluation answers:', answersError);
+        setError(answersError.message);
+        return false;
       }
 
       // Update the local state with the DB id

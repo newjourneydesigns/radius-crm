@@ -1,5 +1,25 @@
 [
   {
+    "date": "2026-12-15",
+    "date_display": "December 15, 2026",
+    "date_iso": "2026-12-15",
+    "id": "batched-attendance-sync-writes",
+    "type": "improvement",
+    "category": "Performance",
+    "page": "/circle-dashboard",
+    "description": "Attendance syncs from CCB now save a whole run of meetings in a few database calls instead of three per meeting. The hourly and daily background syncs, Sync Attention, a single leader's resync, and event attendance all use the same path, so attendance lands faster and puts far less load on the database. If clearing a meeting's old attendee list fails, the new list is no longer added on top, so attendees can't be counted twice."
+  },
+  {
+    "date": "2026-12-15",
+    "date_display": "December 15, 2026",
+    "date_iso": "2026-12-15",
+    "id": "batched-reminder-lookups",
+    "type": "improvement",
+    "category": "Performance",
+    "page": "/today",
+    "description": "Background reminders do far less repeated work. Today-page push reminders read every user's cards and follow-ups at once instead of user by user, circle summary email reminders check what's already submitted or sent in two lookups instead of two per meeting, and toolkit inbox messages look up leaders' devices once and send in small batches instead of all at once. Saving a scorecard now writes all its answers in one step, and shows an error if they don't save instead of failing silently."
+  },
+  {
     "date": "2026-12-09",
     "date_display": "December 9, 2026",
     "date_iso": "2026-12-09",
