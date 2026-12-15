@@ -2,7 +2,7 @@
  * Potential Leaders, all circles — the people showing early signs of leading
  * across every circle, for the filtered report page.
  *
- * GET ?window=<3m|6m|12m>
+ * GET ?window=<3m|6m|12m>&campus=&acpd=&circleType=
  *
  * ACPD/admin only. Reads only what RADIUS already holds: no AI call and, unlike
  * the per-circle route, no CCB call either — pulling a hundred rosters on a
@@ -10,15 +10,17 @@
  * built from the people CCB recorded at its meetings and flagged
  * `rosterSource: 'attendance'`; opening that circle's own tab loads the roster.
  *
- * Filtering happens in the browser. Everything is loaded in a handful of
- * batched reads rather than a query per circle.
+ * Attendance is grouped in the database by `potential_leader_attendance`
+ * (20261216090000): one row per person per circle instead of one per person
+ * per meeting, which for a year of every circle is the difference between a
+ * few reads and a hundred. Campus, ACPD and circle type narrow the circles
+ * before anything heavy is read; tier and name search stay in the browser.
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { DateTime } from 'luxon';
 import { verifyAdminAccess } from '../../../../lib/auth-middleware';
 import { createServiceSupabaseClient } from '../../../../lib/server-supabase';
 import { fetchAllRows, fetchAllRowsIn } from '../../../../lib/fetchAllRows';
-import { mapWithConcurrency } from '../../../../lib/mapWithConcurrency';
 import {
   assembleCircleHistory,
   leaderNamesOf,
@@ -58,6 +60,11 @@ type LeaderRow = {
   leader_type: string | null;
 };
 
+type AttendanceRow = { leader_id: number; ccb_individual_id: string; attendee_name: string | null; dates: string[] | null };
+
+const distinctSorted = (values: Array<string | null>) =>
+  Array.from(new Set(values.map((v) => String(v ?? '').trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b));
+
 function groupBy<T, K>(rows: T[], key: (row: T) => K): Map<K, T[]> {
   const out = new Map<K, T[]>();
   for (const row of rows) {
@@ -85,7 +92,7 @@ export async function GET(request: NextRequest) {
   try {
     const supabase = createServiceSupabaseClient({ noStore: true });
 
-    const leaders = (await fetchAllRows<LeaderRow>((from, to) =>
+    const allLeaders = (await fetchAllRows<LeaderRow>((from, to) =>
       supabase
         .from('circle_leaders')
         .select('id, name, campus, acpd, circle_type, status, additional_leader_name, ccb_group_id, ccb_event_ids, leader_type')
@@ -94,44 +101,29 @@ export async function GET(request: NextRequest) {
         .order('id')
         .range(from, to)))
       .filter((leader) => leader.leader_type !== 'host_team' && String(leader.ccb_group_id ?? '').trim());
+
+    // The filter menus list every value, whatever is selected right now.
+    const options = {
+      campuses: distinctSorted(allLeaders.map((leader) => leader.campus)),
+      acpds: distinctSorted(allLeaders.map((leader) => leader.acpd)),
+      circleTypes: distinctSorted(allLeaders.map((leader) => leader.circle_type)),
+    };
+
+    const params = request.nextUrl.searchParams;
+    const campus = (params.get('campus') ?? '').trim();
+    const acpd = (params.get('acpd') ?? '').trim();
+    const circleType = (params.get('circleType') ?? '').trim();
+    const leaders = allLeaders.filter((leader) =>
+      (!campus || leader.campus === campus) &&
+      (!acpd || leader.acpd === acpd) &&
+      (!circleType || leader.circle_type === circleType));
     const leaderIds = leaders.map((leader) => leader.id);
 
-    const groupIds = Array.from(new Set(leaders.map((leader) => String(leader.ccb_group_id))));
-    const mapped = await fetchAllRowsIn<{ ccb_event_id: string; ccb_group_id: string }, string>(groupIds, (chunk, from, to) =>
-      supabase
-        .from('ccb_event_group_map')
-        .select('ccb_event_id, ccb_group_id')
-        .in('ccb_group_id', chunk)
-        .order('ccb_event_id')
-        .range(from, to));
-    const eventsByGroup = groupBy(mapped, (row) => String(row.ccb_group_id));
-
-    const eventIdsByLeader = new Map<number, Set<string>>();
-    const allEventIds = new Set<string>();
-    for (const leader of leaders) {
-      const ids = new Set<string>((leader.ccb_event_ids ?? []).map((id) => String(id)).filter(Boolean));
-      for (const row of eventsByGroup.get(String(leader.ccb_group_id)) ?? []) ids.add(String(row.ccb_event_id));
-      eventIdsByLeader.set(leader.id, ids);
-      for (const id of ids) allEventIds.add(id);
-    }
-
-    // The attendance read is by far the largest, so its chunks run side by side.
-    const eventChunks: string[][] = [];
-    const eventList = Array.from(allEventIds);
-    for (let i = 0; i < eventList.length; i += 150) eventChunks.push(eventList.slice(i, i + 150));
-
-    const [factChunks, submissions, occurrences, rosterRows] = await Promise.all([
-      mapWithConcurrency(eventChunks, 6, (chunk) =>
-        fetchAllRows<FactRow>((from, to) =>
-          supabase
-            .from('ccb_attendance_facts')
-            .select('ccb_event_id, occurrence_date, ccb_individual_id, attendee_name, ccb_status')
-            .in('ccb_event_id', chunk)
-            .gte('occurrence_date', since)
-            .order('occurrence_date')
-            .order('ccb_event_id')
-            .order('ccb_individual_id')
-            .range(from, to))),
+    const [attendance, submissions, occurrences, rosterRows] = await Promise.all([
+      fetchAllRows<AttendanceRow>((from, to) =>
+        supabase
+          .rpc('potential_leader_attendance', { p_leader_ids: leaderIds, p_since: since })
+          .range(from, to)),
       fetchAllRowsIn<SubmissionRow, number>(leaderIds, (chunk, from, to) =>
         supabase
           .from('circle_event_summaries')
@@ -162,7 +154,24 @@ export async function GET(request: NextRequest) {
           .range(from, to)),
     ]);
 
-    const factsByEvent = groupBy(factChunks.flat(), (row) => String(row.ccb_event_id));
+    // Back to one fact per person per date, the shape the shared assembly
+    // reads. The grouping already merged a circle's events, so the event id is
+    // no longer needed.
+    const factsByLeader = new Map<number, FactRow[]>();
+    for (const row of attendance) {
+      const list = factsByLeader.get(Number(row.leader_id)) ?? [];
+      for (const date of row.dates ?? []) {
+        list.push({
+          ccb_event_id: '',
+          occurrence_date: String(date).slice(0, 10),
+          ccb_individual_id: String(row.ccb_individual_id),
+          attendee_name: row.attendee_name,
+          ccb_status: null,
+        });
+      }
+      factsByLeader.set(Number(row.leader_id), list);
+    }
+
     const submissionsByLeader = groupBy(submissions, (row) => Number(row.leader_id));
     const occurrencesByLeader = groupBy(occurrences, (row) => Number(row.leader_id));
     const rosterByLeader = groupBy(rosterRows, (row) => Number(row.circle_leader_id));
@@ -182,10 +191,16 @@ export async function GET(request: NextRequest) {
     ).catch((): Array<{ ccb_individual_id: string | number; birthday: string | null }> => []);
     const birthdayById = new Map(profiles.map((p): [string, string | null] => [String(p.ccb_individual_id), p.birthday]));
 
-    const overview: PotentialLeadersOverview = { window: window.key, windowStart: window.windowStart, today: window.today, circles: [] };
+    const overview: PotentialLeadersOverview = {
+      window: window.key,
+      windowStart: window.windowStart,
+      today: window.today,
+      options,
+      circles: [],
+    };
 
     for (const leader of leaders) {
-      const facts = Array.from(eventIdsByLeader.get(leader.id) ?? []).flatMap((id) => factsByEvent.get(id) ?? []);
+      const facts = factsByLeader.get(leader.id) ?? [];
       const { meetings, summaries } = assembleCircleHistory({
         facts,
         submissions: submissionsByLeader.get(leader.id) ?? [],
@@ -225,6 +240,14 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json(overview);
   } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (/potential_leader_attendance/.test(message)) {
+      // The function is missing: the migration has not been run in Supabase.
+      return NextResponse.json(
+        { error: 'This report needs a database update that has not been applied yet (migration 20261216090000_potential_leader_attendance).' },
+        { status: 503 },
+      );
+    }
     console.error('[potential-leaders/overview] failed:', err);
     return NextResponse.json({ error: 'Failed to build the potential leaders report' }, { status: 500 });
   }

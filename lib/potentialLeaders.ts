@@ -678,33 +678,23 @@ export interface PotentialLeadersOverview {
   window: PotentialLeadersWindow;
   windowStart: string;
   today: string;
+  /** Every value the filters can offer, regardless of what is selected. */
+  options: { campuses: string[]; acpds: string[]; circleTypes: string[] };
   circles: OverviewCircle[];
 }
 
-export interface OverviewFilters {
-  campus: string;
-  acpd: string;
-  circleType: string;
-  tier: 'all' | 'strong' | 'watch';
-}
-
-export const EMPTY_OVERVIEW_FILTERS: OverviewFilters = { campus: '', acpd: '', circleType: '', tier: 'all' };
+export type OverviewTier = 'all' | 'strong' | 'watch';
 
 /**
- * Circles matching the filters, each with only the people matching the tier.
- * Ordered by campus then leader, never by score: the score orders people
- * inside one circle and means nothing between two leaders who write summaries
- * differently.
+ * Circles with only the people in the chosen tier. Ordered by campus then
+ * leader, never by score: the score orders people inside one circle and means
+ * nothing between two leaders who write summaries differently.
  */
-export function filterOverview(circles: OverviewCircle[], filters: OverviewFilters): OverviewCircle[] {
+export function filterOverviewByTier(circles: OverviewCircle[], tier: OverviewTier): OverviewCircle[] {
   return circles
-    .filter((circle) =>
-      (!filters.campus || circle.campus === filters.campus) &&
-      (!filters.acpd || circle.acpd === filters.acpd) &&
-      (!filters.circleType || circle.circleType === filters.circleType))
     .map((circle) => ({
       ...circle,
-      people: filters.tier === 'all' ? circle.people : circle.people.filter((person) => person.tier === filters.tier),
+      people: tier === 'all' ? circle.people : circle.people.filter((person) => person.tier === tier),
     }))
     .sort((a, b) => a.campus.localeCompare(b.campus) || a.leaderName.localeCompare(b.leaderName));
 }
