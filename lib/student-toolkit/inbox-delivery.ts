@@ -20,7 +20,8 @@
  */
 
 import { createServiceSupabaseClient } from '../server-supabase';
-import { deliverStudentPush, studentInboxUrl } from './push';
+import { deliverStudentPush, loadEnabledStudentSubscriptions, studentInboxUrl } from './push';
+import { mapWithConcurrency } from '../mapWithConcurrency';
 
 export type StudentTargetType = 'all' | 'campus' | 'leader';
 
@@ -98,6 +99,8 @@ async function replaceStudentRecipients(messageId: string, students: StudentTarg
   if (insertError) throw insertError;
 }
 
+const PUSH_CONCURRENCY = 10;
+
 async function sendStudentInboxPushes(
   message: { id: string; title: string },
   recipients: Array<{ id: number | string; student_leader_id: number | string }>
@@ -112,29 +115,35 @@ async function sendStudentInboxPushes(
     .eq('inbox_push_enabled', true);
   const optedIn = new Set((prefs || []).map((pref: any) => String(pref.student_leader_id)));
 
-  await Promise.all(
-    recipients
-      .filter((recipient) => optedIn.has(String(recipient.student_leader_id)))
-      .map((recipient) =>
-        deliverStudentPush(
-          {
-            notification_type: 'inbox_message',
-            student_leader_id: recipient.student_leader_id,
-            inbox_recipient_id: recipient.id,
-            message_id: message.id,
-          },
-          {
-            title: 'New message in Student Toolkit',
-            body: `You have a new message: ${message.title}`,
-            // Each leader's inbox is keyed on their own id — never a shared path.
-            url: studentInboxUrl(recipient.student_leader_id),
-            tag: `student-inbox-${recipient.id}`,
-          }
-        ).catch((error) => {
-          // A dead device must not fail the send for everyone else.
-          console.warn('[student-toolkit/inbox] push failed:', error?.message || error);
-        })
-      )
+  const targets = recipients.filter((recipient) => optedIn.has(String(recipient.student_leader_id)));
+  if (targets.length === 0) return;
+
+  // One read for every opted-in leader's devices, then a bounded number of
+  // sends in flight instead of one pipeline per leader all at once.
+  const subscriptionsByLeader = await loadEnabledStudentSubscriptions(
+    targets.map((recipient) => recipient.student_leader_id)
+  );
+
+  await mapWithConcurrency(targets, PUSH_CONCURRENCY, (recipient) =>
+    deliverStudentPush(
+      {
+        notification_type: 'inbox_message',
+        student_leader_id: recipient.student_leader_id,
+        inbox_recipient_id: recipient.id,
+        message_id: message.id,
+      },
+      {
+        title: 'New message in Student Toolkit',
+        body: `You have a new message: ${message.title}`,
+        // Each leader's inbox is keyed on their own id — never a shared path.
+        url: studentInboxUrl(recipient.student_leader_id),
+        tag: `student-inbox-${recipient.id}`,
+      },
+      subscriptionsByLeader.get(String(recipient.student_leader_id)) ?? []
+    ).catch((error) => {
+      // A dead device must not fail the send for everyone else.
+      console.warn('[student-toolkit/inbox] push failed:', error?.message || error);
+    })
   );
 }
 

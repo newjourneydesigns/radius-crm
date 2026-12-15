@@ -16,6 +16,7 @@ import { createServiceSupabaseClient } from '../server-supabase';
 import { getStudentToolkitBaseUrl } from './links';
 import { studentToolkitLeaderPath } from './paths';
 import { getPublicVapidKey, sendWebPush } from '../circle-leader-toolkit/push';
+import { fetchAllRowsIn } from '../fetchAllRows';
 
 export { getPublicVapidKey, sendWebPush };
 
@@ -144,6 +145,32 @@ async function markSubscriptionSuccess(subscription: StudentPushSubscriptionRow)
 }
 
 /**
+ * Every enabled push subscription for these student leaders, grouped by leader
+ * id, in one chunked read. Pass a leader's list to `deliverStudentPush`.
+ */
+export async function loadEnabledStudentSubscriptions(
+  studentLeaderIds: ReadonlyArray<number | string>
+): Promise<Map<string, StudentPushSubscriptionRow[]>> {
+  const supabase = createServiceSupabaseClient();
+  const rows = await fetchAllRowsIn(studentLeaderIds.map(String), (chunk, from, to) =>
+    supabase
+      .from('student_push_subscriptions')
+      .select('id, student_leader_id, endpoint, p256dh, auth, failure_count')
+      .in('student_leader_id', chunk)
+      .eq('enabled', true)
+      .order('id')
+      .range(from, to));
+  const byLeader = new Map<string, StudentPushSubscriptionRow[]>();
+  for (const row of rows as StudentPushSubscriptionRow[]) {
+    const key = String(row.student_leader_id);
+    const list = byLeader.get(key) ?? [];
+    list.push(row);
+    byLeader.set(key, list);
+  }
+  return byLeader;
+}
+
+/**
  * Send one notification to every device a student leader has enabled, and log
  * the attempt.
  *
@@ -153,9 +180,23 @@ async function markSubscriptionSuccess(subscription: StudentPushSubscriptionRow)
  */
 export async function deliverStudentPush(
   record: StudentDeliveryRecord,
-  payload: StudentNotificationPayload
+  payload: StudentNotificationPayload,
+  subscriptions?: StudentPushSubscriptionRow[]
 ) {
   const supabase = createServiceSupabaseClient();
+
+  // Known to have no devices: record the skip in the insert itself.
+  if (subscriptions && subscriptions.length === 0) {
+    const { error: skipError } = await supabase
+      .from('student_notification_deliveries')
+      .insert({ ...record, delivery_status: 'skipped', error_message: 'No enabled push subscriptions' });
+    if (skipError) {
+      if (skipError.code === '23505') return { skipped: true, reason: 'duplicate' };
+      throw skipError;
+    }
+    return { skipped: true, reason: 'no_subscriptions' };
+  }
+
   const { data: delivery, error: deliveryError } = await supabase
     .from('student_notification_deliveries')
     .insert({ ...record, delivery_status: 'pending' })
@@ -167,14 +208,17 @@ export async function deliverStudentPush(
     throw deliveryError;
   }
 
-  const { data: subscriptions, error } = await supabase
-    .from('student_push_subscriptions')
-    .select('id, student_leader_id, endpoint, p256dh, auth, failure_count')
-    .eq('student_leader_id', record.student_leader_id)
-    .eq('enabled', true);
-  if (error) throw error;
+  if (!subscriptions) {
+    const { data, error } = await supabase
+      .from('student_push_subscriptions')
+      .select('id, student_leader_id, endpoint, p256dh, auth, failure_count')
+      .eq('student_leader_id', record.student_leader_id)
+      .eq('enabled', true);
+    if (error) throw error;
+    subscriptions = (data ?? []) as StudentPushSubscriptionRow[];
+  }
 
-  if (!subscriptions || subscriptions.length === 0) {
+  if (subscriptions.length === 0) {
     await supabase
       .from('student_notification_deliveries')
       .update({ delivery_status: 'skipped', error_message: 'No enabled push subscriptions' })
@@ -184,7 +228,7 @@ export async function deliverStudentPush(
 
   let sent = 0;
   const errors: string[] = [];
-  for (const subscription of subscriptions as StudentPushSubscriptionRow[]) {
+  for (const subscription of subscriptions) {
     try {
       await sendWebPush(toSendableSubscription(subscription), payload);
       await markSubscriptionSuccess(subscription);

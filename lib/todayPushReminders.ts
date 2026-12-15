@@ -6,6 +6,7 @@
 import webpush from 'web-push';
 import { DateTime } from 'luxon';
 import { createServiceSupabaseClient } from './server-supabase';
+import { fetchAllRowsIn } from './fetchAllRows';
 
 const TZ = 'America/Chicago';
 const LEAD_MINUTES = 10;     // notify this many minutes before the item
@@ -127,13 +128,136 @@ async function sendToSubscription(sub: SubscriptionRow, payload: ReminderPayload
   );
 }
 
-/** Collect a user's timed items whose reminder moment falls in the current window. */
-async function collectDueItems(
+type CardRow = { id: string; title: string; due_date: string; due_time: string | null; board_id: string | null };
+type FollowUpRow = { id: number; name: string; acpd?: string | null; campus?: string | null; follow_up_date?: string | null; follow_up_time?: string | null };
+
+/** One user's share of the bulk read in `loadTodayData`. */
+export type UserTodayData = {
+  /** Active boards the user owns, plus active boards of cards assigned to them. */
+  boardMap: Map<string, string>;
+  ownedCards: CardRow[];
+  assignedCards: CardRow[];
+  followUps: FollowUpRow[];
+};
+
+/**
+ * Read every subscribed user's boards, cards and follow-ups in a handful of
+ * queries and split them per user. This ran 2-6 queries per user on every
+ * 5-minute tick; it is now the same few queries whatever the user count.
+ *
+ * Covers everything due today or overdue: timed cards due today feed the
+ * reminders; the full set feeds the app-icon badge count, which must match
+ * what the Today page computes client-side (cards + follow-ups, due today or
+ * overdue).
+ */
+export async function loadTodayData(
   supabase: ReturnType<typeof createServiceSupabaseClient>,
-  user: { id: string; name: string },
+  users: ReadonlyArray<{ id: string; name: string }>,
+  today: string
+): Promise<Map<string, UserTodayData>> {
+  const userIds = users.map(u => u.id);
+  const [ownedBoards, assignments] = await Promise.all([
+    fetchAllRowsIn(userIds, (chunk, from, to) =>
+      supabase.from('project_boards').select('id, title, user_id')
+        .in('user_id', chunk).eq('is_archived', false)
+        .order('id').range(from, to)),
+    fetchAllRowsIn(userIds, (chunk, from, to) =>
+      supabase.from('card_assignments').select('card_id, user_id')
+        .in('user_id', chunk)
+        .order('card_id').order('user_id').range(from, to)),
+  ]) as [Array<{ id: string; title: string; user_id: string }>, Array<{ card_id: string; user_id: string }>];
+
+  const cardSelect = 'id, title, due_date, due_time, board_id';
+  const [ownedCards, assignedCards] = await Promise.all([
+    fetchAllRowsIn(ownedBoards.map(b => b.id), (chunk, from, to) =>
+      supabase.from('board_cards').select(cardSelect)
+        .in('board_id', chunk).eq('is_archived', false).eq('is_complete', false)
+        .not('due_date', 'is', null).lte('due_date', today)
+        .order('id').range(from, to)),
+    fetchAllRowsIn(assignments.map(a => a.card_id), (chunk, from, to) =>
+      supabase.from('board_cards').select(cardSelect)
+        .in('id', chunk).eq('is_archived', false).eq('is_complete', false)
+        .not('due_date', 'is', null).lte('due_date', today)
+        .order('id').range(from, to)),
+  ]) as [CardRow[], CardRow[]];
+
+  // Titles for every active board involved: subscribers' own, plus any other
+  // board an assigned card sits on.
+  const activeBoards = new Map(ownedBoards.map(b => [b.id, b.title]));
+  const otherBoardIds = Array.from(new Set(
+    assignedCards.map(c => c.board_id).filter((id): id is string => Boolean(id) && !activeBoards.has(id as string))
+  ));
+  if (otherBoardIds.length > 0) {
+    const extraBoards = await fetchAllRowsIn(otherBoardIds, (chunk, from, to) =>
+      supabase.from('project_boards').select('id, title')
+        .in('id', chunk).eq('is_archived', false)
+        .order('id').range(from, to)) as Array<{ id: string; title: string }>;
+    for (const b of extraBoards) activeBoards.set(b.id, b.title);
+  }
+
+  const names = Array.from(new Set(users.map(u => u.name).filter(Boolean)));
+  const followUps = names.length === 0 ? [] : await fetchAllRowsIn(names, (chunk, from, to) =>
+    supabase.from('circle_leaders')
+      .select('id, name, acpd, campus, follow_up_date, follow_up_time')
+      .in('acpd', chunk)
+      .eq('follow_up_required', true)
+      .or(`follow_up_date.lte.${today},follow_up_date.is.null`)
+      .order('id').range(from, to)) as FollowUpRow[];
+
+  return partitionTodayData(users, { ownedBoards, assignments, ownedCards, assignedCards, activeBoards, followUps });
+}
+
+/** Split the bulk rows from `loadTodayData` into each user's own view. */
+export function partitionTodayData(
+  users: ReadonlyArray<{ id: string; name: string }>,
+  rows: {
+    ownedBoards: Array<{ id: string; title: string; user_id: string }>;
+    assignments: Array<{ card_id: string; user_id: string }>;
+    ownedCards: CardRow[];
+    assignedCards: CardRow[];
+    activeBoards: Map<string, string>;
+    followUps: FollowUpRow[];
+  }
+): Map<string, UserTodayData> {
+  const out = new Map<string, UserTodayData>();
+  for (const user of users) {
+    out.set(user.id, { boardMap: new Map(), ownedCards: [], assignedCards: [], followUps: [] });
+  }
+
+  const boardOwner = new Map<string, string>();
+  for (const b of rows.ownedBoards) {
+    boardOwner.set(b.id, b.user_id);
+    out.get(b.user_id)?.boardMap.set(b.id, b.title);
+  }
+  for (const c of rows.ownedCards) {
+    const owner = c.board_id ? boardOwner.get(c.board_id) : undefined;
+    if (owner) out.get(owner)?.ownedCards.push(c);
+  }
+
+  const assignedCardById = new Map(rows.assignedCards.map(c => [c.id, c]));
+  for (const a of rows.assignments) {
+    const data = out.get(a.user_id);
+    const card = assignedCardById.get(a.card_id);
+    if (!data || !card) continue;
+    data.assignedCards.push(card);
+    const title = card.board_id ? rows.activeBoards.get(card.board_id) : undefined;
+    if (card.board_id && title !== undefined) data.boardMap.set(card.board_id, title);
+  }
+
+  const usersByName = new Map<string, string[]>();
+  for (const u of users) usersByName.set(u.name, [...(usersByName.get(u.name) ?? []), u.id]);
+  for (const f of rows.followUps) {
+    for (const uid of usersByName.get(f.acpd ?? '') ?? []) out.get(uid)?.followUps.push(f);
+  }
+  return out;
+}
+
+/** Collect a user's timed items whose reminder moment falls in the current window. */
+export function collectDueItems(
+  data: UserTodayData,
   now: DateTime,
   today: string
-): Promise<{ items: TimedItem[]; badgeCount: number; summary: DaySummary }> {
+): { items: TimedItem[]; badgeCount: number; summary: DaySummary } {
   const items: TimedItem[] = [];
 
   const inWindow = (dueAt: DateTime) => {
@@ -148,54 +272,14 @@ async function collectDueItems(
     if (!firstTimed || dueAt < firstTimed.dueAt) firstTimed = { title, dueAt };
   };
 
-  // ── Board cards: user's own boards + cards assigned to them ──
-  // Queries cover everything due today or overdue: timed cards due today feed
-  // the reminders; the full set feeds the app-icon badge count, which must
-  // match what the Today page computes client-side (cards + follow-ups,
-  // due today or overdue).
-  const [{ data: boardsRaw }, { data: assignmentsRaw }] = await Promise.all([
-    supabase.from('project_boards').select('id, title').eq('user_id', user.id).eq('is_archived', false),
-    supabase.from('card_assignments').select('card_id').eq('user_id', user.id),
-  ]);
-  const boards = (boardsRaw || []) as { id: string; title: string }[];
-  const boardMap = new Map(boards.map(b => [b.id, b.title]));
-  const boardIds = boards.map(b => b.id);
-  const assignedIds = ((assignmentsRaw || []) as { card_id: string }[]).map(a => a.card_id);
-
-  type CardRow = { id: string; title: string; due_date: string; due_time: string | null; board_id: string | null };
-  const cardSelect = 'id, title, due_date, due_time, board_id';
-  const [ownedCards, assignedCards] = await Promise.all([
-    boardIds.length > 0
-      ? supabase.from('board_cards').select(cardSelect)
-          .in('board_id', boardIds).eq('is_archived', false).eq('is_complete', false)
-          .not('due_date', 'is', null).lte('due_date', today)
-      : Promise.resolve({ data: [] as CardRow[] }),
-    assignedIds.length > 0
-      ? supabase.from('board_cards').select(cardSelect)
-          .in('id', assignedIds).eq('is_archived', false).eq('is_complete', false)
-          .not('due_date', 'is', null).lte('due_date', today)
-      : Promise.resolve({ data: [] as CardRow[] }),
-  ]);
-
-  const assignedBoardIds = Array.from(new Set(
-    ((assignedCards.data || []) as CardRow[]).map(c => c.board_id).filter((id): id is string => Boolean(id))
-  ));
-  const missingBoardIds = assignedBoardIds.filter(id => !boardMap.has(id));
-  if (missingBoardIds.length > 0) {
-    const { data: extraBoards } = await supabase
-      .from('project_boards')
-      .select('id, title')
-      .in('id', missingBoardIds)
-      .eq('is_archived', false);
-    ((extraBoards || []) as { id: string; title: string }[]).forEach(b => boardMap.set(b.id, b.title));
-  }
+  const { boardMap, followUps } = data;
   const activeBoardIds = new Set(boardMap.keys());
 
   const cardRows = new Map<string, CardRow>();
-  for (const c of (ownedCards.data || []) as CardRow[]) {
+  for (const c of data.ownedCards) {
     cardRows.set(c.id, c);
   }
-  for (const c of (assignedCards.data || []) as CardRow[]) {
+  for (const c of data.assignedCards) {
     if (c.board_id && activeBoardIds.has(c.board_id)) cardRows.set(c.id, c);
   }
 
@@ -219,15 +303,6 @@ async function collectDueItems(
   }
 
   // ── Follow-ups for this user's leaders (due today or overdue) ──
-  const { data: followUpsRaw } = await supabase
-    .from('circle_leaders')
-    .select('id, name, campus, follow_up_date, follow_up_time')
-    .eq('acpd', user.name)
-    .eq('follow_up_required', true)
-    .or(`follow_up_date.lte.${today},follow_up_date.is.null`);
-
-  const followUps = (followUpsRaw || []) as { id: number; name: string; campus?: string | null; follow_up_date?: string | null; follow_up_time?: string | null }[];
-
   for (const f of followUps) {
     if (f.follow_up_date !== today || !f.follow_up_time) continue;
     const dueAt = parseDueAt(f.follow_up_date, f.follow_up_time);
@@ -309,16 +384,42 @@ export async function runUserTimedReminders(): Promise<ReminderRunResult> {
   const morningAt = now.set({ hour: MORNING_DIGEST_HOUR, minute: 0, second: 0, millisecond: 0 });
   const inMorningWindow = now >= morningAt && now <= morningAt.plus({ minutes: MORNING_DIGEST_GRACE_MINUTES });
 
+  let todayData: Map<string, UserTodayData>;
+  const claimed = new Set<string>();
+  try {
+    const [loaded, priorDeliveries] = await Promise.all([
+      loadTodayData(supabase, users, today),
+      // Today's claims, read once. Every item key carries today's date, so a
+      // key claimed earlier today is skipped here instead of bouncing off the
+      // unique constraint on every 5-minute run.
+      fetchAllRowsIn(users.map(u => u.id), (chunk, from, to) =>
+        supabase.from('user_reminder_deliveries').select('id, user_id, item_key')
+          .in('user_id', chunk)
+          .gte('created_at', now.startOf('day').toUTC().toISO()!)
+          .order('id').range(from, to)),
+    ]);
+    todayData = loaded;
+    for (const d of priorDeliveries as Array<{ user_id: string; item_key: string }>) {
+      claimed.add(`${d.user_id}|${d.item_key}`);
+    }
+  } catch (e) {
+    result.errors.push(`load: ${e instanceof Error ? e.message : 'unknown error'}`);
+    return result;
+  }
+
   for (const user of users) {
     result.usersChecked += 1;
     try {
-      const { items, badgeCount, summary } = await collectDueItems(supabase, user, now, today);
+      const data = todayData.get(user.id);
+      if (!data) continue;
+      const { items, badgeCount, summary } = collectDueItems(data, now, today);
       if (inMorningWindow && badgeCount > 0) {
         // Duplicate sends are prevented by the delivery-log claim below
         items.unshift(buildMorningDigest(badgeCount, summary, morningAt, today));
       }
       for (const item of items) {
         item.payload.badgeCount = badgeCount;
+        if (claimed.has(`${user.id}|${item.itemKey}`)) { result.skipped += 1; continue; }
         // Claim the delivery first — the unique (user_id, item_key) constraint
         // makes this run-once even across overlapping cron invocations.
         const { data: delivery, error: claimError } = await supabase

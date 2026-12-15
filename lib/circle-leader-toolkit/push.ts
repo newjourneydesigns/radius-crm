@@ -2,8 +2,9 @@ import webpush from 'web-push';
 import { DateTime } from 'luxon';
 import { createServiceSupabaseClient } from '../server-supabase';
 import { getCircleSummaryBaseUrl } from './links';
+import { fetchAllRowsIn } from '../fetchAllRows';
 
-type PushSubscriptionRow = {
+export type PushSubscriptionRow = {
   id: string;
   leader_id: number | string;
   endpoint: string;
@@ -130,8 +131,58 @@ async function markSubscriptionSuccess(subscription: PushSubscriptionRow) {
     .eq('id', subscription.id);
 }
 
-export async function deliverLeaderPush(record: DeliveryRecord, payload: NotificationPayload) {
+/**
+ * Every enabled push subscription for these leaders, grouped by leader id, in
+ * one chunked read. Pass a leader's list to `deliverLeaderPush` so a send to
+ * many leaders doesn't look subscriptions up one leader at a time.
+ */
+export async function loadEnabledLeaderSubscriptions(
+  leaderIds: ReadonlyArray<number | string>,
+): Promise<Map<string, PushSubscriptionRow[]>> {
   const supabase = createServiceSupabaseClient();
+  const rows = await fetchAllRowsIn(leaderIds.map(String), (chunk, from, to) =>
+    supabase
+      .from('circle_leader_push_subscriptions')
+      .select('id, leader_id, endpoint, p256dh, auth, failure_count')
+      .in('leader_id', chunk)
+      .eq('enabled', true)
+      .order('id')
+      .range(from, to));
+  const byLeader = new Map<string, PushSubscriptionRow[]>();
+  for (const row of rows as PushSubscriptionRow[]) {
+    const key = String(row.leader_id);
+    const list = byLeader.get(key) ?? [];
+    list.push(row);
+    byLeader.set(key, list);
+  }
+  return byLeader;
+}
+
+/**
+ * @param subscriptions The leader's enabled subscriptions, when the caller has
+ *   already loaded them with `loadEnabledLeaderSubscriptions`. Omit to look
+ *   them up here.
+ */
+export async function deliverLeaderPush(
+  record: DeliveryRecord,
+  payload: NotificationPayload,
+  subscriptions?: PushSubscriptionRow[],
+) {
+  const supabase = createServiceSupabaseClient();
+
+  // Known to have no devices: record the skip in the insert itself rather than
+  // inserting 'pending' and updating it straight after.
+  if (subscriptions && subscriptions.length === 0) {
+    const { error: skipError } = await supabase
+      .from('circle_leader_notification_deliveries')
+      .insert({ ...record, delivery_status: 'skipped', error_message: 'No enabled push subscriptions' });
+    if (skipError) {
+      if (skipError.code === '23505') return { skipped: true, reason: 'duplicate' };
+      throw skipError;
+    }
+    return { skipped: true, reason: 'no_subscriptions' };
+  }
+
   const { data: delivery, error: deliveryError } = await supabase
     .from('circle_leader_notification_deliveries')
     .insert({ ...record, delivery_status: 'pending' })
@@ -143,14 +194,17 @@ export async function deliverLeaderPush(record: DeliveryRecord, payload: Notific
     throw deliveryError;
   }
 
-  const { data: subscriptions, error } = await supabase
-    .from('circle_leader_push_subscriptions')
-    .select('id, leader_id, endpoint, p256dh, auth, failure_count')
-    .eq('leader_id', record.leader_id)
-    .eq('enabled', true);
-  if (error) throw error;
+  if (!subscriptions) {
+    const { data, error } = await supabase
+      .from('circle_leader_push_subscriptions')
+      .select('id, leader_id, endpoint, p256dh, auth, failure_count')
+      .eq('leader_id', record.leader_id)
+      .eq('enabled', true);
+    if (error) throw error;
+    subscriptions = (data ?? []) as PushSubscriptionRow[];
+  }
 
-  if (!subscriptions || subscriptions.length === 0) {
+  if (subscriptions.length === 0) {
     await supabase
       .from('circle_leader_notification_deliveries')
       .update({ delivery_status: 'skipped', error_message: 'No enabled push subscriptions' })
@@ -160,7 +214,7 @@ export async function deliverLeaderPush(record: DeliveryRecord, payload: Notific
 
   let sent = 0;
   const errors: string[] = [];
-  for (const subscription of subscriptions as PushSubscriptionRow[]) {
+  for (const subscription of subscriptions) {
     try {
       await sendWebPush(subscription, payload);
       await markSubscriptionSuccess(subscription);
