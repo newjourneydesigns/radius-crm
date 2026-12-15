@@ -3,6 +3,16 @@
     "date": "2026-12-15",
     "date_display": "December 15, 2026",
     "date_iso": "2026-12-15",
+    "id": "bulk-log-connection-group-filter",
+    "type": "improvement",
+    "category": "Connections",
+    "page": "/touchpoint-tracker",
+    "description": "Log a Connection can now add a whole group at once. Open \"Add a group by filter\", pick a campus, ACPD, status, circle type, or meeting day, and add everyone who matches in one tap. Each person shows up as a chip you can remove before saving, and archived leaders are left out unless you ask for them."
+  },
+  {
+    "date": "2026-12-15",
+    "date_display": "December 15, 2026",
+    "date_iso": "2026-12-15",
     "id": "batched-attendance-sync-writes",
     "type": "improvement",
     "category": "Performance",

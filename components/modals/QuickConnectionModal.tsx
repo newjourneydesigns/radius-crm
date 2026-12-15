@@ -4,6 +4,8 @@ import { useState, useEffect } from 'react';
 import Modal from '../ui/Modal';
 import LeaderCombobox from '../ui/LeaderCombobox';
 import MultiLeaderPicker from '../ui/MultiLeaderPicker';
+import LeaderGroupAdder from '../ui/LeaderGroupAdder';
+import type { GroupFilterLeader } from '../../lib/leaderGroupFilter';
 import { useToast } from '../ui/ToastProvider';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../contexts/AuthContext';
@@ -11,7 +13,7 @@ import { getTodayDateString } from '../../lib/dateUtils';
 import { logConnections, LogConnectionsError } from '../../lib/logConnections';
 import { clearTodayCache } from '../../hooks/useTodayData';
 
-interface Leader { id: number; name: string; }
+type Leader = GroupFilterLeader;
 interface ConnectionType { id: number; name: string; active: boolean; }
 
 const DEFAULT_CONNECTION_TYPES: ConnectionType[] = [
@@ -62,7 +64,7 @@ export default function QuickConnectionModal({ isOpen, onClose, onSaved }: Props
     setIsLoading(true);
     try {
       const [leadersRes, typesRes] = await Promise.all([
-        supabase.from('circle_leaders').select('id, name').order('name'),
+        supabase.from('circle_leaders').select('id, name, campus, acpd, status, circle_type, day').order('name'),
         supabase.from('connection_types').select('*').eq('active', true).order('name'),
       ]);
       if (leadersRes.data) setLeaders(leadersRes.data);
@@ -140,6 +142,14 @@ export default function QuickConnectionModal({ isOpen, onClose, onSaved }: Props
               <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
                 Add one leader, or several to log the same connection for each.
               </p>
+              {!isLoading && (
+                <LeaderGroupAdder
+                  leaders={leaders}
+                  selectedIds={selectedLeaderIds}
+                  onAdd={ids => setSelectedLeaderIds(prev => [...prev, ...ids])}
+                  disabled={isSaving}
+                />
+              )}
             </>
           ) : (
             <LeaderCombobox
