@@ -14,6 +14,7 @@ const TABS = [
   // { label: 'Scorecard', route: (id: string) => `/circle/${id}/scorecard`,     circleOnly: true }, // hidden — not ready for ACPDs
   // { label: 'Snapshot',  route: (id: string) => `/circle/${id}/leadership-snapshot`, adminOnly: true, circleOnly: true }, // hidden — not ready for ACPDs
   { label: 'Care',      route: (id: string) => `/circle/${id}/care`,          adminOnly: true },
+  { label: 'Potential Leaders', route: (id: string) => `/circle/${id}/potential-leaders`, adminOnly: true, circleOnly: true },
 ] as const;
 
 type Tab = (typeof TABS)[number];

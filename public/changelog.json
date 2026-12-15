@@ -3,6 +3,16 @@
     "date": "2026-12-15",
     "date_display": "December 15, 2026",
     "date_iso": "2026-12-15",
+    "id": "potential-leaders-report",
+    "type": "feature",
+    "category": "Circles",
+    "page": "/dashboard",
+    "description": "New Potential Leaders tab on each circle (ACPDs only, marked Experiment). It shows which members keep showing up and get named in the leader's event summaries for leading, hosting or serving, with each person's meeting-by-meeting attendance and the exact sentence they were named in. Use it to start the \"who could lead next?\" conversation with a circle leader. Prayer requests never count toward the list, and the leader, co-leader and anyone under 18 are left out."
+  },
+  {
+    "date": "2026-12-15",
+    "date_display": "December 15, 2026",
+    "date_iso": "2026-12-15",
     "id": "bulk-log-connection-group-filter",
     "type": "improvement",
     "category": "Connections",
