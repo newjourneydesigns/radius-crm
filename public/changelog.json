@@ -20,6 +20,16 @@
     "description": "Background reminders do far less repeated work. Today-page push reminders read every user's cards and follow-ups at once instead of user by user, circle summary email reminders check what's already submitted or sent in two lookups instead of two per meeting, and toolkit inbox messages look up leaders' devices once and send in small batches instead of all at once. Saving a scorecard now writes all its answers in one step, and shows an error if they don't save instead of failing silently."
   },
   {
+    "date": "2026-12-15",
+    "date_display": "December 15, 2026",
+    "date_iso": "2026-12-15",
+    "id": "next16-proxy-rename",
+    "type": "improvement",
+    "category": "Platform",
+    "page": "/",
+    "description": "Behind-the-scenes upkeep for the Next.js 16 upgrade: the code that sends each Toolkit site to the right pages now uses Next 16's new name for it, so it won't break when the old name is removed. Nothing changes in how Radius or the Toolkits look or work."
+  },
+  {
     "date": "2026-12-09",
     "date_display": "December 9, 2026",
     "date_iso": "2026-12-09",

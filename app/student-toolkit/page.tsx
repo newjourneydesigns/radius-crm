@@ -22,7 +22,7 @@ export default async function StudentToolkitSignInPage(
   }
 ) {
   const searchParams = await props.searchParams;
-  // On the dedicated student host the middleware serves the toolkit at the
+  // On the dedicated student host the proxy serves the toolkit at the
   // root, so leader paths drop the /student-toolkit prefix — sending the full
   // path there would cost a 308 on the way in.
   const hostname = ((await headers()).get('host') || '').split(':')[0];
