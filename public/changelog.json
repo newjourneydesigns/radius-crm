@@ -3,6 +3,16 @@
     "date": "2026-12-15",
     "date_display": "December 15, 2026",
     "date_iso": "2026-12-15",
+    "id": "potential-leaders-saved-report",
+    "type": "improvement",
+    "category": "Circles",
+    "page": "/potential-leaders",
+    "description": "The all-circles Potential Leaders report now opens from a saved copy instead of scoring every circle each time, so it loads quickly and changing filters is fast. The report is rebuilt every morning after the attendance sync; the page shows when it was built and has a Refresh now link if you need it current. While it loads you now see the outline of the page instead of blank blocks."
+  },
+  {
+    "date": "2026-12-15",
+    "date_display": "December 15, 2026",
+    "date_iso": "2026-12-15",
     "id": "potential-leaders-skip-existing-leaders",
     "type": "improvement",
     "category": "Circles",
