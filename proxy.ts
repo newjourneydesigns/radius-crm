@@ -65,7 +65,7 @@ function rewriteToolkitHost(request: NextRequest, prefix: string, apiPrefix: str
   return NextResponse.rewrite(url);
 }
 
-export function middleware(request: NextRequest) {
+export function proxy(request: NextRequest) {
   const teamsToolkitHost = process.env.TEAMS_TOOLKIT_HOST || DEFAULT_TEAMS_TOOLKIT_HOST;
   const studentToolkitHost = process.env.STUDENT_TOOLKIT_HOST || DEFAULT_STUDENT_TOOLKIT_HOST;
   const hostname = request.headers.get('host') || '';
@@ -122,7 +122,7 @@ export function middleware(request: NextRequest) {
   }
 
   // Auth in this app is currently client-side (Supabase session stored in localStorage).
-  // That means Edge middleware cannot reliably read the session to protect pages.
+  // That means the proxy cannot reliably read the session to protect pages.
   // We intentionally do NOT redirect here, to avoid redirect loops back to /login.
   // For API routes, we're also allowing them through here.
   return NextResponse.next();
