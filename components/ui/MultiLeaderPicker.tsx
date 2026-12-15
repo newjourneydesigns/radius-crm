@@ -76,8 +76,24 @@ export default function MultiLeaderPicker({
 
   return (
     <div>
+      {selected.length > 1 && (
+        <div className="flex items-center justify-between mb-1.5">
+          <span className="text-xs text-gray-600 dark:text-gray-400">{selected.length} leaders added</span>
+          {!disabled && (
+            <button
+              type="button"
+              onClick={() => onChange([])}
+              className="text-xs font-medium text-vc-600 dark:text-vc-400 hover:text-vc-700 dark:hover:text-vc-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-vc-500 rounded"
+            >
+              Clear all
+            </button>
+          )}
+        </div>
+      )}
       {selected.length > 0 && (
-        <ul className="flex flex-wrap gap-1.5 mb-2" aria-label="Selected leaders">
+        // A whole campus can be dozens of chips; scroll them rather than push
+        // the rest of the form off screen.
+        <ul className="flex flex-wrap gap-1.5 mb-2 max-h-40 overflow-y-auto" aria-label="Selected leaders">
           {selected.map(leader => (
             <li key={leader.id}>
               {/* The whole chip removes the leader, so it stays a comfortable
