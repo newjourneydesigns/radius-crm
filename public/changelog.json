@@ -3,6 +3,16 @@
     "date": "2026-12-15",
     "date_display": "December 15, 2026",
     "date_iso": "2026-12-15",
+    "id": "potential-leaders-all-circles",
+    "type": "feature",
+    "category": "Circles",
+    "page": "/potential-leaders",
+    "description": "New Potential Leaders report across every circle (ACPDs only, marked Experiment), under Tools. Filter by campus, ACPD, circle type and how far back to look, narrow to Strong signals or Worth watching, search a person or leader by name, and export the list to CSV. People are grouped under their circle with a link to the evidence, and circles with nobody listed are shown separately so you can see where no next leader is visible yet."
+  },
+  {
+    "date": "2026-12-15",
+    "date_display": "December 15, 2026",
+    "date_iso": "2026-12-15",
     "id": "potential-leaders-roster-autoload",
     "type": "fix",
     "category": "Circles",

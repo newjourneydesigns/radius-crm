@@ -2,12 +2,16 @@ import { describe, expect, it } from 'vitest';
 import {
   ageFromBirthday,
   buildPotentialLeadersReport,
+  filterOverviewByTier,
+  overviewToCsv,
   resolvePotentialLeadersWindow,
+  type OverviewCircle,
   type CandidateRosterMember,
   type HeldMeeting,
   type PotentialLeadersInput,
   type SummaryText,
 } from '../../lib/potentialLeaders';
+import { assembleCircleHistory, rosterFromAttendance } from '../../lib/potentialLeadersData';
 import { DateTime } from 'luxon';
 
 const TODAY = '2026-12-15';
@@ -280,5 +284,102 @@ describe('resolvePotentialLeadersWindow', () => {
     const now = DateTime.fromISO('2026-12-15T10:00:00', { zone: 'America/Chicago' });
     expect(resolvePotentialLeadersWindow(null, now)).toEqual({ key: '6m', windowStart: '2026-06-15', today: '2026-12-15' });
     expect(resolvePotentialLeadersWindow('12m', now).windowStart).toBe('2025-12-15');
+  });
+});
+
+describe('all-circles overview helpers', () => {
+  const person = (name: string, tier: 'strong' | 'watch') => {
+    const built = buildPotentialLeadersReport({
+      roster: [member('1', name.split(' ')[0], name.split(' ')[1])],
+      meetings: meetings({ '1': ALL }),
+      summaries: [],
+      leaderNames: [],
+      windowStart: WINDOW_START,
+      today: TODAY,
+    }).candidates[0];
+    return { ...built, tier };
+  };
+  const circle = (leaderId: number, leaderName: string, campus: string, people: ReturnType<typeof person>[]): OverviewCircle => ({
+    leaderId, leaderName, campus, acpd: 'Pat Lowe', circleType: "Men's", status: 'active',
+    rosterSource: 'cache', rosterCount: 8, meetingsInWindow: 12, summariesInWindow: 6,
+    summariesNamingMembers: 2, enoughData: true, people,
+  });
+
+  it('orders circles by campus then leader, not by who scores highest', () => {
+    const circles = [
+      circle(1, 'Zed Young', 'Flower Mound', [person('Ana Reyes', 'strong')]),
+      circle(2, 'Amy Bell', 'Flower Mound', [person('Tom Okafor', 'watch')]),
+      circle(3, 'Lee Park', 'Denton', []),
+    ];
+    expect(filterOverviewByTier(circles, 'all').map((c) => c.leaderName)).toEqual(['Lee Park', 'Amy Bell', 'Zed Young']);
+  });
+
+  it('keeps a circle but empties it when nobody is in the chosen tier', () => {
+    const circles = [circle(1, 'Zed Young', 'Denton', [person('Ana Reyes', 'strong'), person('Tom Okafor', 'watch')])];
+    const strong = filterOverviewByTier(circles, 'strong');
+    expect(strong[0].people.map((p) => p.name)).toEqual(['Ana Reyes']);
+    expect(filterOverviewByTier([circle(2, 'Amy Bell', 'Denton', [person('Tom Okafor', 'watch')])], 'strong')[0].people).toEqual([]);
+  });
+
+  it('exports one quoted, formula-safe row per person', () => {
+    const csv = overviewToCsv([
+      circle(1, 'Young, Zed', 'Denton', [person('Ana Reyes', 'strong')]),
+      { ...circle(2, '=cmd()', 'Denton', [person('Tom Okafor', 'watch')]), rosterSource: 'attendance' },
+    ]);
+    const lines = csv.split('\r\n');
+    expect(lines).toHaveLength(3);
+    expect(lines[0].startsWith('Name,Signal,Circle leader')).toBe(true);
+    expect(lines[1]).toContain('Ana Reyes,Strong signals,"Young, Zed",Denton');
+    expect(lines[1].endsWith(',Yes')).toBe(true);
+    expect(lines[2]).toContain("Tom Okafor,Worth watching,'=cmd()");
+    expect(lines[2].endsWith(',No')).toBe(true);
+  });
+});
+
+describe('assembleCircleHistory', () => {
+  const fact = (date: string, id: string, status: string | null = null) =>
+    ({ ccb_event_id: 'e1', occurrence_date: date, ccb_individual_id: id, attendee_name: `Person ${id}`, ccb_status: status });
+
+  it('merges CCB attendance with the leader\'s own submission and skips absences', () => {
+    const { meetings: held, summaries } = assembleCircleHistory({
+      facts: [fact('2026-12-01', '1'), fact('2026-12-01', '2', 'Absent')],
+      submissions: [{
+        occurrence: '2026-12-08T19:00:00-06:00', did_not_meet: false, topic: 'Rest', notes: 'Ana led.',
+        prayer_requests: 'Pray for Tom.', dynamic_responses: null, attendee_ccb_ids: ['1', '3'],
+      }, {
+        occurrence: '2026-11-24T19:00:00-06:00', did_not_meet: true, topic: null, notes: 'Thanksgiving',
+        prayer_requests: null, dynamic_responses: null, attendee_ccb_ids: [],
+      }],
+      occurrences: [],
+    });
+    expect(held).toEqual([
+      { date: '2026-12-01', attendeeIds: ['1'] },
+      { date: '2026-12-08', attendeeIds: ['1', '3'] },
+    ]);
+    expect(summaries).toEqual([{ date: '2026-12-08', narrative: 'Rest\nAna led.', prayerRequests: 'Pray for Tom.' }]);
+  });
+
+  it('reads a summary filed straight in CCB, and prefers the submission when both exist', () => {
+    const occurrence = (date: string, notes: string) => ({
+      id: date, meeting_date: date, status: 'met', topic: null, notes: null, prayer_requests: null,
+      raw_payload: { notes, prayerRequests: 'Health' },
+    });
+    const { summaries } = assembleCircleHistory({
+      facts: [],
+      submissions: [{
+        occurrence: '2026-12-08T19:00:00-06:00', did_not_meet: false, topic: null, notes: 'From the app.',
+        prayer_requests: null, dynamic_responses: null, attendee_ccb_ids: [],
+      }],
+      occurrences: [occurrence('2026-12-08', 'Round-tripped copy.'), occurrence('2026-12-01', 'Filed in CCB.')],
+    });
+    expect(summaries).toEqual([
+      { date: '2026-12-08', narrative: 'From the app.', prayerRequests: '' },
+      { date: '2026-12-01', narrative: 'Filed in CCB.', prayerRequests: 'Health' },
+    ]);
+  });
+
+  it('builds a stand-in roster from attendance inside the window only', () => {
+    const rows = rosterFromAttendance([fact('2026-05-01', '9'), fact('2026-12-01', '1')], WINDOW_START);
+    expect(rows.map((r) => r.full_name)).toEqual(['Person 1']);
   });
 });

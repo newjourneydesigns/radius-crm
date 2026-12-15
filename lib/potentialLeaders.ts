@@ -648,3 +648,87 @@ export function resolvePotentialLeadersWindow(
     today: today.toISODate()!,
   };
 }
+
+// ───────────────────────────────────────────────────────────────────────────
+// All circles
+// ───────────────────────────────────────────────────────────────────────────
+
+export interface OverviewCircle {
+  leaderId: number;
+  leaderName: string;
+  campus: string;
+  acpd: string;
+  circleType: string;
+  status: string;
+  /**
+   * 'attendance' means nobody has loaded this circle's roster, so its people
+   * are whoever CCB recorded at a meeting: no ages, possibly a visitor.
+   */
+  rosterSource: 'cache' | 'ccb' | 'attendance';
+  rosterCount: number;
+  meetingsInWindow: number;
+  summariesInWindow: number;
+  summariesNamingMembers: number;
+  enoughData: boolean;
+  /** Strong and worth-watching people only, strongest first. */
+  people: PotentialLeaderCandidate[];
+}
+
+export interface PotentialLeadersOverview {
+  window: PotentialLeadersWindow;
+  windowStart: string;
+  today: string;
+  /** Every value the filters can offer, regardless of what is selected. */
+  options: { campuses: string[]; acpds: string[]; circleTypes: string[] };
+  circles: OverviewCircle[];
+}
+
+export type OverviewTier = 'all' | 'strong' | 'watch';
+
+/**
+ * Circles with only the people in the chosen tier. Ordered by campus then
+ * leader, never by score: the score orders people inside one circle and means
+ * nothing between two leaders who write summaries differently.
+ */
+export function filterOverviewByTier(circles: OverviewCircle[], tier: OverviewTier): OverviewCircle[] {
+  return circles
+    .map((circle) => ({
+      ...circle,
+      people: tier === 'all' ? circle.people : circle.people.filter((person) => person.tier === tier),
+    }))
+    .sort((a, b) => a.campus.localeCompare(b.campus) || a.leaderName.localeCompare(b.leaderName));
+}
+
+function csvCell(value: string | number | null): string {
+  const text = value === null ? '' : String(value);
+  // A leading =, +, - or @ would run as a formula when the file opens in Excel.
+  const safe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+  return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+}
+
+/** One row per listed person, for the report's Export button. */
+export function overviewToCsv(circles: OverviewCircle[]): string {
+  const header = [
+    'Name', 'Signal', 'Circle leader', 'Campus', 'ACPD', 'Circle type',
+    'Meetings attended', 'Meetings held', 'Attendance %', 'Last attended',
+    'Months in circle', 'Named for stepping in', 'Other mentions', 'Roster loaded',
+  ];
+  const rows = circles.flatMap((circle) =>
+    circle.people.map((person) => [
+      person.name,
+      person.tier === 'strong' ? 'Strong signals' : 'Worth watching',
+      circle.leaderName,
+      circle.campus,
+      circle.acpd,
+      circle.circleType,
+      person.attendance.attended,
+      person.attendance.eligible,
+      person.attendance.rate === null ? null : Math.round(person.attendance.rate * 100),
+      person.attendance.lastAttended,
+      person.tenure.months === null ? null : `${person.tenure.atLeast ? '>=' : ''}${person.tenure.months}`,
+      person.mentions.leadership,
+      person.mentions.general,
+      circle.rosterSource === 'attendance' ? 'No' : 'Yes',
+    ]));
+  return [header, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n');
+}
