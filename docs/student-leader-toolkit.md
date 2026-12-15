@@ -121,7 +121,7 @@ config change in the admin screen, not a deploy.
 
 | Need | Existing pattern |
 |---|---|
-| Host routing | `rewriteToolkitHost()` in `middleware.ts` — already generic |
+| Host routing | `rewriteToolkitHost()` in `proxy.ts` — already generic |
 | Session crypto | `lib/leader-tokens.ts` (not `SESSION_COOKIE_NAME`) |
 | Resources admin | `components/admin/LeaderResourcesAdmin.tsx`, already audience-driven |
 | Inbox / message composer | `app/leader-messages/`, `app/admin/message-center/` via `audience` |

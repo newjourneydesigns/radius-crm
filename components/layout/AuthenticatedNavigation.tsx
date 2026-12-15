@@ -213,7 +213,7 @@ const teamsToolkitNavItems = [
   { href: '/admin/team-leader-resources', label: 'Leader Resources', Icon: NotebookIcon, adminOnly: true },
 ];
 
-// Routes here must match STUDENT_RADIUS_ROUTES in middleware.ts — that list is
+// Routes here must match STUDENT_RADIUS_ROUTES in proxy.ts — that list is
 // what hides them while the Student Toolkit flag is off. (/import-students is
 // the sixth; it sits under Admin with the other import screens.)
 const studentToolkitNavItems = [

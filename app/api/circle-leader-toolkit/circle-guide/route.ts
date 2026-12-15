@@ -4,7 +4,7 @@
  *   GET  — signed-in leader; returns the cached guide link.
  *   POST — cron only; re-resolves the newest guide from valleycreek.plus.
  *
- * Lives under /api/circle-leader-toolkit/ because middleware.ts 404s every
+ * Lives under /api/circle-leader-toolkit/ because proxy.ts 404s every
  * other API path on the dedicated toolkit host.
  */
 

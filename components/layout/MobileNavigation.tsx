@@ -456,7 +456,7 @@ export default function MobileNavigation({
   ];
 
   /* Student Toolkit — same routes as the desktop nav's Student Toolkit section,
-     which must stay in sync with STUDENT_RADIUS_ROUTES in middleware.ts.
+     which must stay in sync with STUDENT_RADIUS_ROUTES in proxy.ts.
      Import Students sits with the other imports under Admin. */
   const studentToolkitItems = isStudentToolkitEnabled()
     ? [

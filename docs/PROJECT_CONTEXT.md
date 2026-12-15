@@ -182,7 +182,7 @@ Set in `.env.local` for development, Netlify dashboard for production.
 ├── styles/
 │   └── globals.css              # Global Tailwind / custom CSS
 │
-├── middleware.ts                # Next.js Edge middleware (API passthrough)
+├── proxy.ts                     # Next.js proxy (host routing, feature-flag gates)
 ├── next.config.js               # Next.js configuration
 ├── tailwind.config.ts           # Tailwind CSS configuration
 ├── tsconfig.json                # TypeScript configuration
@@ -245,7 +245,7 @@ Set in `.env.local` for development, Netlify dashboard for production.
 - **Roles:** `ACPD` (admin/manager) and `Viewer` (read-focused)
 - **Guard:** `<ProtectedRoute>` component wraps authenticated pages
 - **Context:** `AuthContext` provides `user`, `signIn`, `signOut`, `isAdmin()` globally
-- **Middleware:** Edge middleware is passthrough only (no server-side redirect)
+- **Proxy:** `proxy.ts` (Next 16's renamed middleware) does no auth redirects
 
 ---
 
@@ -283,7 +283,7 @@ Set in `.env.local` for development, Netlify dashboard for production.
 ## Leader Toolkits (three portals, one codebase)
 
 Three leader-facing portals ship from this repo, each on its own Netlify site and
-hostname, each serving its own audience. `middleware.ts` routes them: a shared
+hostname, each serving its own audience. `proxy.ts` routes them: a shared
 `rewriteToolkitHost(request, prefix, apiPrefix)` serves the portal at its host's
 root, 404s every API route that isn't that portal's own, and strips the internal
 prefix so the address bar stays clean.
@@ -463,7 +463,7 @@ To add rich text editing to any new area:
 
 ## Known Considerations
 
-- Auth is **client-side only** — Edge middleware does not enforce redirects
+- Auth is **client-side only** — the proxy does not enforce redirects
 - `eslint` is disabled during production builds to avoid blocking deploys
 - The database schema uses both `text` columns for reference lookups (e.g., `campus`, `acpd`) and FK-linked reference tables — a legacy pattern
 - Several backup/old component variants exist (e.g., `CircleLeaderCard-old.tsx`, `AuthContext.tsx.backup`)
