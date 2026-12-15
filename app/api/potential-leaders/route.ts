@@ -17,6 +17,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { DateTime } from 'luxon';
 import { verifyAdminAccess } from '../../../lib/auth-middleware';
 import { createServiceSupabaseClient } from '../../../lib/server-supabase';
+import { createCCBClient } from '../../../lib/ccb/ccb-client';
 import { fetchAllRows, fetchAllRowsIn } from '../../../lib/fetchAllRows';
 import { composeSubmittedNotes } from '../../../lib/circleNotes';
 import {
@@ -47,7 +48,85 @@ type LeaderRow = {
   leader_type: string | null;
 };
 
-type FactRow = { ccb_event_id: string; occurrence_date: string; ccb_individual_id: string; ccb_status: string | null };
+type FactRow = {
+  ccb_event_id: string;
+  occurrence_date: string;
+  ccb_individual_id: string;
+  attendee_name: string | null;
+  ccb_status: string | null;
+};
+
+type RosterSource = 'cache' | 'ccb' | 'attendance';
+
+/**
+ * Pull the roster from CCB and cache it, for a circle nobody has cached yet.
+ *
+ * `circle_roster_cache` only fills when the leader opens their Toolkit roster
+ * or a job happens to reach the circle, so a leader who has never signed in
+ * has none — and the RADIUS Roster tab that would fill it is hidden for
+ * circles. Without this the report was a dead end for exactly the leaders an
+ * ACPD most needs to coach.
+ */
+async function fetchRosterFromCcb(
+  supabase: ReturnType<typeof createServiceSupabaseClient>,
+  leaderId: number,
+  ccbGroupId: string,
+  userId: string | undefined,
+): Promise<RosterRow[]> {
+  const ccb = createCCBClient({ userId, module: 'Potential Leaders', action: 'Load Roster', direction: 'pull' });
+  const participants = (await ccb.getGroupParticipants(ccbGroupId)).filter((p) => p.isActive !== false);
+  if (participants.length === 0) return [];
+
+  const now = new Date().toISOString();
+  const rows = participants.map((p) => ({
+    circle_leader_id: leaderId,
+    ccb_group_id: ccbGroupId,
+    ccb_individual_id: p.id,
+    first_name: p.firstName,
+    last_name: p.lastName,
+    full_name: p.fullName,
+    email: p.email || '',
+    phone: p.phone || '',
+    mobile_phone: p.mobilePhone || '',
+    status: p.status || '',
+    status_id: p.statusId || '',
+    is_active: true,
+    fetched_at: now,
+  }));
+  const { error } = await supabase
+    .from('circle_roster_cache')
+    .upsert(rows, { onConflict: 'circle_leader_id,ccb_individual_id' });
+  // A failed cache write costs the next visit another CCB pull, nothing more.
+  if (error) console.warn('[potential-leaders] roster cache write failed:', error.message);
+
+  return rows.map((row) => ({
+    ccb_individual_id: row.ccb_individual_id,
+    first_name: row.first_name,
+    last_name: row.last_name,
+    full_name: row.full_name,
+    birthday: null,
+    // Just seen for the first time, so the roster says nothing about tenure;
+    // attendance history carries it instead.
+    added_at: null,
+  }));
+}
+
+/**
+ * Last resort when CCB cannot be reached: the people CCB's attendance record
+ * names for this window. No birthdays, and it can include a visitor or someone
+ * who has since left the group — the page says so.
+ */
+function rosterFromAttendance(facts: FactRow[], windowStart: string): RosterRow[] {
+  const byId = new Map<string, RosterRow>();
+  for (const fact of facts) {
+    const id = String(fact.ccb_individual_id ?? '').trim();
+    const name = String(fact.attendee_name ?? '').trim();
+    if (!id || !name || String(fact.occurrence_date).slice(0, 10) < windowStart) continue;
+    const [first = '', ...rest] = name.split(/\s+/);
+    byId.set(id, { ccb_individual_id: id, first_name: first, last_name: rest.join(' '), full_name: name, birthday: null, added_at: null });
+  }
+  return Array.from(byId.values());
+}
 
 type SubmissionRow = {
   occurrence: string;
@@ -118,7 +197,7 @@ export async function GET(request: NextRequest) {
       fetchAllRowsIn<FactRow, string>(Array.from(eventIds), (chunk, from, to) =>
         supabase
           .from('ccb_attendance_facts')
-          .select('ccb_event_id, occurrence_date, ccb_individual_id, ccb_status')
+          .select('ccb_event_id, occurrence_date, ccb_individual_id, attendee_name, ccb_status')
           .in('ccb_event_id', chunk)
           .order('occurrence_date')
           .order('ccb_event_id')
@@ -207,7 +286,42 @@ export async function GET(request: NextRequest) {
       summaryByDate.set(occurrence.meeting_date, { date: occurrence.meeting_date, narrative, prayerRequests });
     }
 
-    const roster: CandidateRosterMember[] = ((rosterRes.data ?? []) as RosterRow[]).map((row) => ({
+    let rosterRows = (rosterRes.data ?? []) as RosterRow[];
+    let rosterSource: RosterSource = 'cache';
+    if (rosterRows.length === 0 && leader.ccb_group_id) {
+      try {
+        rosterRows = await fetchRosterFromCcb(supabase, leaderId, String(leader.ccb_group_id), user?.id);
+        rosterSource = 'ccb';
+      } catch (err) {
+        console.warn('[potential-leaders] CCB roster pull failed:', err instanceof Error ? err.message : err);
+      }
+      if (rosterRows.length === 0) {
+        rosterRows = rosterFromAttendance(facts, window.windowStart);
+        rosterSource = 'attendance';
+      }
+    }
+
+    // The roster payload often carries no birthday; the profile cache the
+    // Toolkit keeps does, and the report needs one to keep minors off the list.
+    const missingBirthday = rosterRows.filter((row) => !String(row.birthday ?? '').trim());
+    if (missingBirthday.length > 0) {
+      const profiles = await fetchAllRowsIn<{ ccb_individual_id: string | number; birthday: string | null }, string>(
+        missingBirthday.map((row) => String(row.ccb_individual_id)),
+        (chunk, from, to) =>
+          supabase
+            .from('ccb_individual_profiles')
+            .select('ccb_individual_id, birthday')
+            .in('ccb_individual_id', chunk)
+            .order('ccb_individual_id')
+            .range(from, to),
+      ).catch((): Array<{ ccb_individual_id: string | number; birthday: string | null }> => []);
+      const birthdayById = new Map<string, string | null>(
+        profiles.map((p) => [String(p.ccb_individual_id), p.birthday]));
+      rosterRows = rosterRows.map((row) =>
+        String(row.birthday ?? '').trim() ? row : { ...row, birthday: birthdayById.get(String(row.ccb_individual_id)) ?? null });
+    }
+
+    const roster: CandidateRosterMember[] = rosterRows.map((row) => ({
       ccbId: String(row.ccb_individual_id),
       firstName: row.first_name || '',
       lastName: row.last_name || '',
@@ -229,6 +343,7 @@ export async function GET(request: NextRequest) {
       window: window.key,
       leader: { id: leader.id, name: leader.name },
       rosterCount: roster.length,
+      rosterSource,
       hasCcbGroup: !!leader.ccb_group_id,
       report,
     });
