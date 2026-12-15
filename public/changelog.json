@@ -13,6 +13,66 @@
     "date": "2026-12-15",
     "date_display": "December 15, 2026",
     "date_iso": "2026-12-15",
+    "id": "potential-leaders-saved-report",
+    "type": "improvement",
+    "category": "Circles",
+    "page": "/potential-leaders",
+    "description": "The all-circles Potential Leaders report now opens from a saved copy instead of scoring every circle each time, so it loads quickly and changing filters is fast. The report is rebuilt every morning after the attendance sync; the page shows when it was built and has a Refresh now link if you need it current. While it loads you now see the outline of the page instead of blank blocks."
+  },
+  {
+    "date": "2026-12-15",
+    "date_display": "December 15, 2026",
+    "date_iso": "2026-12-15",
+    "id": "potential-leaders-skip-existing-leaders",
+    "type": "improvement",
+    "category": "Circles",
+    "page": "/potential-leaders",
+    "description": "Potential Leaders no longer lists people who already lead a circle of their own. A Circle Leader or co-leader who also attends someone else's circle is left off that circle's list, on both the all-circles report and each circle's tab."
+  },
+  {
+    "date": "2026-12-15",
+    "date_display": "December 15, 2026",
+    "date_iso": "2026-12-15",
+    "id": "potential-leaders-all-circles",
+    "type": "feature",
+    "category": "Circles",
+    "page": "/potential-leaders",
+    "description": "New Potential Leaders report across every circle (ACPDs only, marked Experiment), under Tools. Filter by campus, ACPD, circle type and how far back to look, narrow to Strong signals or Worth watching, search a person or leader by name, and export the list to CSV. People are grouped under their circle with a link to the evidence, and circles with nobody listed are shown separately so you can see where no next leader is visible yet."
+  },
+  {
+    "date": "2026-12-15",
+    "date_display": "December 15, 2026",
+    "date_iso": "2026-12-15",
+    "id": "potential-leaders-roster-autoload",
+    "type": "fix",
+    "category": "Circles",
+    "page": "/dashboard",
+    "description": "Potential Leaders no longer stops at \"No roster has been loaded\" for a circle whose leader has never opened the Toolkit. The report now pulls the roster from CCB itself the first time you open it, and if CCB can't be reached it falls back to the people CCB recorded at meetings and says so."
+  },
+  {
+    "date": "2026-12-15",
+    "date_display": "December 15, 2026",
+    "date_iso": "2026-12-15",
+    "id": "potential-leaders-report",
+    "type": "feature",
+    "category": "Circles",
+    "page": "/dashboard",
+    "description": "New Potential Leaders tab on each circle (ACPDs only, marked Experiment). It shows which members keep showing up and get named in the leader's event summaries for leading, hosting or serving, with each person's meeting-by-meeting attendance and the exact sentence they were named in. Use it to start the \"who could lead next?\" conversation with a circle leader. Prayer requests never count toward the list, and the leader, co-leader and anyone under 18 are left out."
+  },
+  {
+    "date": "2026-12-15",
+    "date_display": "December 15, 2026",
+    "date_iso": "2026-12-15",
+    "id": "bulk-log-connection-group-filter",
+    "type": "improvement",
+    "category": "Connections",
+    "page": "/touchpoint-tracker",
+    "description": "Log a Connection can now add a whole group at once. Open \"Add a group by filter\", pick a campus, ACPD, status, circle type, or meeting day, and add everyone who matches in one tap. Each person shows up as a chip you can remove before saving, and archived leaders are left out unless you ask for them."
+  },
+  {
+    "date": "2026-12-15",
+    "date_display": "December 15, 2026",
+    "date_iso": "2026-12-15",
     "id": "batched-attendance-sync-writes",
     "type": "improvement",
     "category": "Performance",

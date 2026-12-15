@@ -426,6 +426,7 @@ export default function MobileNavigation({
     ...(admin
       ? [
           { href: '/campaigns',    label: 'Campaigns',    Icon: MessageBulkIcon },
+          { href: '/potential-leaders', label: 'Potential Leaders', Icon: ChartIcon },
           { href: '/ccb-explorer', label: 'CCB Explorer', Icon: CompassIcon },
           { href: '/bulk-message', label: 'Bulk Message', Icon: MessageBulkIcon },
         ]
