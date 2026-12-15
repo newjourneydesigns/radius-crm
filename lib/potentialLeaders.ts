@@ -56,6 +56,12 @@ export interface PotentialLeadersInput {
   summaries: SummaryText[];
   /** The circle's current leader and co-leader, who are never candidates. */
   leaderNames: string[];
+  /**
+   * People who already lead a circle somewhere else. Someone who leads their
+   * own circle and attends this one faithfully is not a next leader to find.
+   * Matched by CCB id; `names` covers leaders whose record carries no id.
+   */
+  existingLeaders?: { ccbIds: string[]; names: string[] };
   windowStart: string; // YYYY-MM-DD inclusive
   today: string; // YYYY-MM-DD
 }
@@ -120,7 +126,7 @@ export interface PotentialLeadersReport {
   /** False when the window holds too few meetings to say anything. */
   enoughData: boolean;
   candidates: PotentialLeaderCandidate[];
-  excluded: { leaders: number; minors: number };
+  excluded: { leaders: number; otherLeaders: number; minors: number };
 }
 
 // ───────────────────────────────────────────────────────────────────────────
@@ -502,12 +508,18 @@ export function buildPotentialLeadersReport(input: PotentialLeadersInput): Poten
   const matchers = buildMatchers(roster, leaderNames);
   const { byPerson, summariesNamingMembers } = collectMentions(windowSummaries, matchers);
 
-  const excluded = { leaders: 0, minors: 0 };
+  const excluded = { leaders: 0, otherLeaders: 0, minors: 0 };
+  const otherLeaderIds = new Set((input.existingLeaders?.ccbIds ?? []).map(String));
+  const otherLeaderNames = input.existingLeaders?.names ?? [];
   const candidates: PotentialLeaderCandidate[] = [];
 
   for (const member of roster) {
     if (isLeader(member, leaderNames)) {
       excluded.leaders += 1;
+      continue;
+    }
+    if (otherLeaderIds.has(member.ccbId) || isLeader(member, otherLeaderNames)) {
+      excluded.otherLeaders += 1;
       continue;
     }
     const age = ageFromBirthday(member.birthday, today);

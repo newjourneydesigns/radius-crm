@@ -300,8 +300,9 @@ export default function PotentialLeadersReport({
               </p>
               <p>
                 It will miss nicknames it does not know, and it skips a first name two members share unless a last
-                name or initial follows. It cannot see character, calling or willingness. The leader, the co-leader
-                and anyone under 18 are left out{report.excluded.minors > 0 ? ` (${report.excluded.minors} here)` : ''}.
+                name or initial follows. It cannot see character, calling or willingness. The leader, the co-leader,
+                anyone who already leads another circle{report.excluded.otherLeaders > 0 ? ` (${report.excluded.otherLeaders} here)` : ''} and
+                anyone under 18{report.excluded.minors > 0 ? ` (${report.excluded.minors} here)` : ''} are left out.
               </p>
             </div>
           </details>

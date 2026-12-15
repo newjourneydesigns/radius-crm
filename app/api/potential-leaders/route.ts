@@ -20,10 +20,13 @@ import { createCCBClient } from '../../../lib/ccb/ccb-client';
 import { fetchAllRows, fetchAllRowsIn } from '../../../lib/fetchAllRows';
 import {
   assembleCircleHistory,
+  existingLeadersOf,
+  LEADING_STATUSES,
   leaderNamesOf,
   rosterFromAttendance,
   toRosterMembers,
   withProfileBirthdays,
+  type ExistingLeaderRow,
   type FactRow,
   type OccurrenceTextRow,
   type RosterRow,
@@ -205,6 +208,17 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    // Anyone already leading a circle of their own is left off every list.
+    const existingLeaders = existingLeadersOf(
+      (await fetchAllRows<ExistingLeaderRow & { leader_type: string | null }>((from, to) =>
+        supabase
+          .from('circle_leaders')
+          .select('id, name, additional_leader_name, leader_ccb_profile_link, additional_leader_ccb_profile_link, leader_type')
+          .in('status', LEADING_STATUSES)
+          .order('id')
+          .range(from, to)))
+        .filter((row) => row.leader_type !== 'host_team'));
+
     const roster = toRosterMembers(rosterRows);
 
     const report = buildPotentialLeadersReport({
@@ -212,6 +226,7 @@ export async function GET(request: NextRequest) {
       meetings,
       summaries,
       leaderNames: leaderNamesOf(leader),
+      existingLeaders,
       windowStart: window.windowStart,
       today: window.today,
     });

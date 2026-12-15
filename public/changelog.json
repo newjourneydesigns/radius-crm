@@ -3,6 +3,16 @@
     "date": "2026-12-15",
     "date_display": "December 15, 2026",
     "date_iso": "2026-12-15",
+    "id": "potential-leaders-skip-existing-leaders",
+    "type": "improvement",
+    "category": "Circles",
+    "page": "/potential-leaders",
+    "description": "Potential Leaders no longer lists people who already lead a circle of their own. A Circle Leader or co-leader who also attends someone else's circle is left off that circle's list, on both the all-circles report and each circle's tab."
+  },
+  {
+    "date": "2026-12-15",
+    "date_display": "December 15, 2026",
+    "date_iso": "2026-12-15",
     "id": "potential-leaders-all-circles",
     "type": "feature",
     "category": "Circles",

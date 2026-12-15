@@ -11,7 +11,7 @@ import {
   type PotentialLeadersInput,
   type SummaryText,
 } from '../../lib/potentialLeaders';
-import { assembleCircleHistory, rosterFromAttendance } from '../../lib/potentialLeadersData';
+import { assembleCircleHistory, existingLeadersOf, rosterFromAttendance } from '../../lib/potentialLeadersData';
 import { DateTime } from 'luxon';
 
 const TODAY = '2026-12-15';
@@ -381,5 +381,46 @@ describe('assembleCircleHistory', () => {
   it('builds a stand-in roster from attendance inside the window only', () => {
     const rows = rosterFromAttendance([fact('2026-05-01', '9'), fact('2026-12-01', '1')], WINDOW_START);
     expect(rows.map((r) => r.full_name)).toEqual(['Person 1']);
+  });
+});
+
+describe('people who already lead another circle', () => {
+  const roster = [member('1', 'Dana', 'Whitfield'), member('2', 'Marcus', 'Ortega'), member('3', 'Priya', 'Nair')];
+  const held = meetings({ '1': ALL, '2': ALL, '3': ALL });
+
+  it('leaves them off the list, by CCB id or by name', () => {
+    const result = report({
+      roster,
+      meetings: held,
+      leaderNames: ['Someone Else'],
+      existingLeaders: { ccbIds: ['1'], names: ['Marcus Ortega'] },
+    });
+    expect(result.candidates.map((c) => c.name)).toEqual(['Priya Nair']);
+    expect(result.excluded.otherLeaders).toBe(2);
+  });
+
+  it('reads the id from a profile link and keeps the name only when there is no link', () => {
+    const existing = existingLeadersOf([
+      {
+        name: 'Dana Whitfield',
+        additional_leader_name: 'Sam Whitfield',
+        leader_ccb_profile_link: 'https://example.ccbchurch.com/goto/individuals/1',
+        additional_leader_ccb_profile_link: null,
+      },
+    ]);
+    expect(existing).toEqual({ ccbIds: ['1'], names: ['Sam Whitfield'] });
+  });
+
+  it('does not hide a member who only shares a linked leader\'s name', () => {
+    const existing = existingLeadersOf([
+      {
+        name: 'Priya Nair',
+        additional_leader_name: null,
+        leader_ccb_profile_link: 'https://example.ccbchurch.com/goto/individuals/999',
+        additional_leader_ccb_profile_link: null,
+      },
+    ]);
+    const result = report({ roster, meetings: held, leaderNames: ['Someone Else'], existingLeaders: existing });
+    expect(result.candidates.map((c) => c.name)).toContain('Priya Nair');
   });
 });
