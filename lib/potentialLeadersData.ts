@@ -165,3 +165,40 @@ export function toRosterMembers(rows: RosterRow[]): CandidateRosterMember[] {
 export function leaderNamesOf(leader: { name: string | null; additional_leader_name: string | null }): string[] {
   return [leader.name, leader.additional_leader_name].filter((n): n is string => !!n && !!n.trim());
 }
+
+/** Statuses that mean someone is leading, or about to: not people to go and find. */
+export const LEADING_STATUSES = ['invited', 'on-boarding', 'active', 'paused', 'off-boarding'];
+
+export type ExistingLeaderRow = {
+  name: string | null;
+  additional_leader_name: string | null;
+  leader_ccb_profile_link: string | null;
+  additional_leader_ccb_profile_link: string | null;
+};
+
+/** CCB profile links end in the person's id: .../goto/individuals/12345 */
+function ccbIdFromProfileLink(link: string | null): string | null {
+  const match = String(link ?? '').match(/individuals\/(\d+)/i);
+  return match ? match[1] : null;
+}
+
+/**
+ * Everyone who already leads a circle, to keep them off other circles' lists.
+ * A leader with a CCB profile link is matched by id alone, so a member who
+ * only shares that leader's name is still shown; the name is the fallback for
+ * records with no link.
+ */
+export function existingLeadersOf(rows: ExistingLeaderRow[]): { ccbIds: string[]; names: string[] } {
+  const ccbIds = new Set<string>();
+  const names = new Set<string>();
+  const add = (name: string | null, link: string | null) => {
+    const id = ccbIdFromProfileLink(link);
+    if (id) ccbIds.add(id);
+    else if (name && name.trim()) names.add(name.trim());
+  };
+  for (const row of rows) {
+    add(row.name, row.leader_ccb_profile_link);
+    add(row.additional_leader_name, row.additional_leader_ccb_profile_link);
+  }
+  return { ccbIds: Array.from(ccbIds), names: Array.from(names) };
+}
