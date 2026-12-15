@@ -10,7 +10,7 @@
  *
  * Flip the whole feature on by setting NEXT_PUBLIC_TEAMS_TOOLKIT_ENABLED="true"
  * (no code change). NEXT_PUBLIC_ so the one flag is readable on the server
- * (middleware + API) and the client (nav + pages).
+ * (proxy + API) and the client (nav + pages).
  */
 export function isTeamsToolkitEnabled(): boolean {
   return process.env.NEXT_PUBLIC_TEAMS_TOOLKIT_ENABLED === 'true';

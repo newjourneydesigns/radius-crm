@@ -50,7 +50,8 @@ Don't ship the first render. The screenshot loop exists to catch what code alone
 
 | Layer | Stack |
 |---|---|
-| Framework | Next.js 14 (App Router) |
+| Framework | Next.js 16 (App Router) + React 19. Host routing lives in `proxy.ts` (Next 16's name for middleware) |
+| Runtime | Node 22 (`engines` >=22.12, Netlify `NODE_VERSION = "22"`) |
 | Database | Supabase (PostgreSQL + RLS) |
 | Auth | Supabase magic link (passwordless) |
 | Hosting | Netlify |
@@ -63,6 +64,7 @@ Don't ship the first render. The screenshot loop exists to catch what code alone
 | Search | Fuse.js (client-side fuzzy) |
 | Calendar | FullCalendar |
 | Charts | Chart.js + React ChartJS 2 |
+| Tests / lint | Vitest (`npm test`), ESLint 9 flat config (`eslint.config.mjs`) |
 
 ---
 
@@ -212,13 +214,13 @@ To keep deploy credits down:
 | `CRON_SECRET` | Netlify cron auth | Yes |
 | `NEXT_PUBLIC_APP_URL` | Production domain | No |
 | `LEADER_SESSION_SECRET` | HMAC secret (min 32 chars) signing leader magic-link/session tokens. **Must be byte-identical on the main and toolkit Netlify sites** — links are signed on main, verified on the toolkit. | Yes |
-| `LEADER_TOOLKIT_HOST` | Dedicated hostname (e.g. `circlestoolkit.netlify.app`) for the Circle Leader Toolkit. When set, middleware serves the toolkit at this host's root and magic links point here. Set on **both** Netlify sites in production. | No |
+| `LEADER_TOOLKIT_HOST` | Dedicated hostname (e.g. `circlestoolkit.netlify.app`) for the Circle Leader Toolkit. When set, the proxy (`proxy.ts`) serves the toolkit at this host's root and magic links point here. Set on **both** Netlify sites in production. | No |
 | `DISABLE_SCHEDULED_FUNCTIONS` | Set `true` on the dedicated toolkit Netlify site so scheduled (cron) functions run only on the main RADIUS site (no duplicate reminders/syncs). Leave unset on the main site. The toolkit site also auto-disables cron when its own URL matches `LEADER_TOOLKIT_HOST`. | No |
 | `LEADER_TOOLKIT_RESEND_API_KEY` | Resend API key for leader-facing toolkit emails (separate from RADIUS's `RESEND_API_KEY`). Falls back to `RESEND_API_KEY` if unset. | Yes |
 | `LEADER_TOOLKIT_EMAIL_FROM` / `LEADER_TOOLKIT_EMAIL_FROM_NAME` | Sender address/name for leader-facing toolkit emails. Falls back to `EMAIL_FROM`/`EMAIL_FROM_NAME` if unset. | No |
-| `TEAMS_TOOLKIT_HOST` / `NEXT_PUBLIC_TEAMS_TOOLKIT_HOST` | Dedicated hostname (e.g. `teamstoolkit.netlify.app`) for the **Teams Toolkit** (team-leader portal mirroring the Circle Leader Toolkit). When set, middleware serves the toolkit at this host's root and leader links point here. Set on **both** Netlify sites in production. Reuses `LEADER_SESSION_SECRET` (must stay byte-identical across sites). A dedicated teams site also needs `DISABLE_SCHEDULED_FUNCTIONS=true`. | No |
+| `TEAMS_TOOLKIT_HOST` / `NEXT_PUBLIC_TEAMS_TOOLKIT_HOST` | Dedicated hostname (e.g. `teamstoolkit.netlify.app`) for the **Teams Toolkit** (team-leader portal mirroring the Circle Leader Toolkit). When set, the proxy (`proxy.ts`) serves the toolkit at this host's root and leader links point here. Set on **both** Netlify sites in production. Reuses `LEADER_SESSION_SECRET` (must stay byte-identical across sites). A dedicated teams site also needs `DISABLE_SCHEDULED_FUNCTIONS=true`. | No |
 | `TEAMS_TOOLKIT_RESEND_API_KEY` / `TEAMS_TOOLKIT_EMAIL_FROM` / `TEAMS_TOOLKIT_EMAIL_FROM_NAME` | Resend key + sender for Teams Toolkit emails. Each falls back to the `LEADER_TOOLKIT_*` value, then RADIUS's `RESEND_API_KEY` / `EMAIL_FROM` / `EMAIL_FROM_NAME`. | Key: Yes |
-| `STUDENT_TOOLKIT_HOST` / `NEXT_PUBLIC_STUDENT_TOOLKIT_HOST` | Dedicated hostname (e.g. `studentstoolkit.netlify.app`) for the **Student Leader Toolkit** (student-ministry leader portal). When set, middleware serves the toolkit at this host's root. Set on **both** Netlify sites in production. Reuses `LEADER_SESSION_SECRET` (must stay byte-identical across sites). A dedicated student site also needs `DISABLE_SCHEDULED_FUNCTIONS=true` — though `scheduledFunctionsDisabled()` also auto-disables cron when the deploy's own URL matches this host. | No |
+| `STUDENT_TOOLKIT_HOST` / `NEXT_PUBLIC_STUDENT_TOOLKIT_HOST` | Dedicated hostname (e.g. `studentstoolkit.netlify.app`) for the **Student Leader Toolkit** (student-ministry leader portal). When set, the proxy (`proxy.ts`) serves the toolkit at this host's root. Set on **both** Netlify sites in production. Reuses `LEADER_SESSION_SECRET` (must stay byte-identical across sites). A dedicated student site also needs `DISABLE_SCHEDULED_FUNCTIONS=true` — though `scheduledFunctionsDisabled()` also auto-disables cron when the deploy's own URL matches this host. | No |
 | `NEXT_PUBLIC_STUDENT_TOOLKIT_ENABLED` | Feature flag for the Student Leader Toolkit. **Default OFF** — when unset (or not exactly `"true"`) the portal, its API, and its dedicated host all 404 (so the nightly CCB sync has nothing to hit), and the Radius-side student routes (Student Message Center, Student Leader Resources, Student Groups, Student Leader Messages, Import Students) redirect home. | No |
 | `NEXT_PUBLIC_WEB_PUSH_VAPID_PUBLIC_KEY` | VAPID public key for Web Push — shared by the Circle Leader Toolkit and Today-page reminders | No |
 | `WEB_PUSH_VAPID_PRIVATE_KEY` | VAPID private key for Web Push | Yes |
