@@ -4,12 +4,14 @@ import { createServiceSupabaseClient, getUserFromAuthHeader } from '../../../../
 import { createCCBClient } from '../../../../../lib/ccb/ccb-client';
 import { getCCBRequestContext } from '../../../../../lib/ccb/ccb-api-gateway';
 import { normalizePhone } from '../../../../../lib/phoneUtils';
+import { fetchAllRowsIn } from '../../../../../lib/fetchAllRows';
 
 export const dynamic = 'force-dynamic';
 
 // POST /api/campaigns/[id]/enrich-phones
-// For campaign people still missing a phone number, fetches their individual
-// profile from CCB one-by-one with throttling (300ms between calls) to stay
+// For campaign people still missing a phone number, first reuses any number
+// RADIUS already has for them, then fetches the rest's individual profile from
+// CCB one-by-one with throttling (300ms between calls) to stay
 // well under the 40 req/60s circuit breaker cap. Called by the client after
 // reconcile completes — runs serially so it doesn't burst the CCB rate limit.
 //
@@ -38,7 +40,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
   // Find people in this campaign who are missing both phone fields
   const { data: missing } = await supabase
     .from('follow_up_campaign_people')
-    .select('id, ccb_individual_id, first_name, last_name')
+    .select('id, ccb_individual_id, first_name, last_name, birthdate')
     .eq('campaign_id', params.id)
     .is('phone', null)
     .is('mobile_phone', null)
@@ -48,6 +50,84 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
     return NextResponse.json({ enriched: 0 });
   }
 
+  let enriched = 0;
+
+  // Fill what we can from numbers RADIUS already holds before spending CCB
+  // calls: the same person in another campaign, or on a cached circle roster.
+  // Reconcile has already tried CCB v2's per-group roster, so anyone still
+  // missing here is someone that call couldn't fill; the only CCB source
+  // left is their individual profile, one call each, which is slow (300ms
+  // apart) and counts against CCB's rate limit on every Reconcile click.
+  const ids = Array.from(new Set(missing.map((p) => String(p.ccb_individual_id))));
+  type KnownRow = { ccb_individual_id: string | number | null; phone: string | null; mobile_phone: string | null; birthdate?: string | null };
+  const known = new Map<string, { phone: string | null; mobile_phone: string | null }>();
+  const knownBirthdate = new Map<string, string>();
+  const remember = (rows: KnownRow[]) => {
+    for (const row of rows) {
+      if (row.ccb_individual_id == null) continue;
+      const key = String(row.ccb_individual_id);
+      if (row.birthdate && !knownBirthdate.has(key)) knownBirthdate.set(key, row.birthdate);
+      const phone = normalizePhone(row.phone || '') || null;
+      const mobile = normalizePhone(row.mobile_phone || '') || null;
+      if ((!phone && !mobile) || known.has(key)) continue;
+      known.set(key, { phone, mobile_phone: mobile });
+    }
+  };
+  try {
+    const [otherCampaigns, rosters] = await Promise.all([
+      fetchAllRowsIn(ids, (chunk, from, to) =>
+        supabase
+          .from('follow_up_campaign_people')
+          .select('id, ccb_individual_id, phone, mobile_phone, birthdate')
+          .in('ccb_individual_id', chunk)
+          .or('phone.not.is.null,mobile_phone.not.is.null')
+          .order('id')
+          .range(from, to)),
+      fetchAllRowsIn(ids, (chunk, from, to) =>
+        supabase
+          .from('circle_roster_cache')
+          .select('id, ccb_individual_id, phone, mobile_phone')
+          .in('ccb_individual_id', chunk)
+          .or('phone.not.is.null,mobile_phone.not.is.null')
+          .order('id')
+          .range(from, to)),
+    ]);
+    remember(otherCampaigns as KnownRow[]);
+    remember(rosters as KnownRow[]);
+  } catch (err) {
+    // Only a shortcut: on failure everyone falls through to CCB as before.
+    console.warn('[enrich-phones] local phone lookup failed:', err instanceof Error ? err.message : err);
+  }
+
+  // The CCB profile also supplies the birthday behind the under-18 send gate,
+  // so a person whose phone was found here still goes to CCB if we have no
+  // birthday for them from any source.
+  const needCcb: typeof missing = [];
+  const filledLocally = new Set<string>();
+  for (const person of missing) {
+    const key = String(person.ccb_individual_id);
+    const local = known.get(key);
+    const birthdate = person.birthdate || knownBirthdate.get(key) || null;
+    if (local) {
+      const update: Record<string, string | null> = { ...local };
+      if (birthdate && !person.birthdate) update.birthdate = birthdate;
+      const { error } = await supabase
+        .from('follow_up_campaign_people')
+        .update(update)
+        .eq('id', person.id);
+      if (!error) {
+        enriched++;
+        filledLocally.add(person.id);
+      }
+    }
+    if (!local || !birthdate) needCcb.push(person);
+  }
+  const fromRadius = enriched;
+
+  if (needCcb.length === 0) {
+    return NextResponse.json({ enriched, total: missing.length, fromRadius, fromCcb: 0 });
+  }
+
   const ctx = await getCCBRequestContext(req, {
     module: 'Follow-Up Campaigns',
     action: 'Enrich Phones',
@@ -55,9 +135,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
   });
   const ccb = createCCBClient(ctx);
 
-  let enriched = 0;
-
-  for (const person of missing) {
+  for (const person of needCcb) {
     if (!person.ccb_individual_id) continue;
 
     try {
@@ -66,9 +144,11 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
       const mobilePhone = normalizePhone(profile?.mobilePhone || '') || null;
       const birthdate = profile?.birthday?.trim() || null;
 
-      if (phone || mobilePhone || birthdate) {
+      // A phone already filled from RADIUS above is kept; CCB adds the birthday.
+      const keepPhones = filledLocally.has(person.id);
+      if ((!keepPhones && (phone || mobilePhone)) || birthdate) {
         const update: Record<string, string | null> = {};
-        if (phone || mobilePhone) {
+        if (!keepPhones && (phone || mobilePhone)) {
           update.phone = phone;
           update.mobile_phone = mobilePhone;
         }
@@ -79,7 +159,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
           .from('follow_up_campaign_people')
           .update(update)
           .eq('id', person.id);
-        if (phone || mobilePhone) enriched++;
+        if (!keepPhones && (phone || mobilePhone)) enriched++;
       }
     } catch {
       // CCB unavailable for this individual — skip
@@ -89,5 +169,5 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
     await new Promise(r => setTimeout(r, 300));
   }
 
-  return NextResponse.json({ enriched, total: missing.length });
+  return NextResponse.json({ enriched, total: missing.length, fromRadius, fromCcb: enriched - fromRadius });
 }

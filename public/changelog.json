@@ -3,6 +3,16 @@
     "date": "2026-12-15",
     "date_display": "December 15, 2026",
     "date_iso": "2026-12-15",
+    "id": "campaign-phones-from-radius",
+    "type": "improvement",
+    "category": "Campaigns",
+    "page": "/campaigns",
+    "description": "After a Reconcile, campaign people with no phone number are first matched against numbers RADIUS already has for them, from other campaigns or a circle roster, before asking CCB one person at a time. Those people get their number right away instead of waiting on the slow CCB lookup. Anyone we still have no birthday for is still checked in CCB, so the under-18 texting safeguard keeps working."
+  },
+  {
+    "date": "2026-12-15",
+    "date_display": "December 15, 2026",
+    "date_iso": "2026-12-15",
     "id": "batched-attendance-sync-writes",
     "type": "improvement",
     "category": "Performance",
