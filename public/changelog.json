@@ -3,6 +3,16 @@
     "date": "2026-12-15",
     "date_display": "December 15, 2026",
     "date_iso": "2026-12-15",
+    "id": "potential-leaders-roster-autoload",
+    "type": "fix",
+    "category": "Circles",
+    "page": "/dashboard",
+    "description": "Potential Leaders no longer stops at \"No roster has been loaded\" for a circle whose leader has never opened the Toolkit. The report now pulls the roster from CCB itself the first time you open it, and if CCB can't be reached it falls back to the people CCB recorded at meetings and says so."
+  },
+  {
+    "date": "2026-12-15",
+    "date_display": "December 15, 2026",
+    "date_iso": "2026-12-15",
     "id": "potential-leaders-report",
     "type": "feature",
     "category": "Circles",

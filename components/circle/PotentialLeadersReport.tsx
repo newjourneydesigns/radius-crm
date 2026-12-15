@@ -202,8 +202,17 @@ export default function PotentialLeadersReport({
             </div>
           ) : data.rosterCount === 0 ? (
             <div className="mt-6 rounded-xl border border-zinc-700 bg-zinc-800/40 px-5 py-8 text-center">
-              <p className="text-sm text-slate-200">No roster has been loaded for this circle yet</p>
-              <p className="mt-1 text-xs text-slate-500">Open the Roster page once to pull it from CCB, then come back.</p>
+              <p className="text-sm text-slate-200">CCB returned no members for this circle</p>
+              <p className="mt-1 text-xs text-slate-500">
+                Check that the CCB Group ID on the profile is right and that the group has members in CCB.
+              </p>
+              <button
+                type="button"
+                onClick={onRetry}
+                className="mt-4 rounded-lg border border-vc-500/60 px-3 py-1.5 text-xs font-medium text-vc-300 hover:bg-vc-500/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-vc-400"
+              >
+                Try again
+              </button>
             </div>
           ) : !report.enoughData ? (
             <div className="mt-6 rounded-xl border border-zinc-700 bg-zinc-800/40 px-5 py-8 text-center">
@@ -214,6 +223,13 @@ export default function PotentialLeadersReport({
             </div>
           ) : (
             <>
+              {data.rosterSource === 'attendance' && (
+                <p className="mt-4 rounded-lg border border-amber-400/30 bg-amber-400/5 px-4 py-3 text-sm text-amber-200">
+                  The roster could not be loaded from CCB, so this is everyone CCB recorded at a meeting. It may
+                  include a visitor or someone who has left, and ages could not be checked.
+                </p>
+              )}
+
               {report.summariesInWindow > 0 && report.summariesNamingMembers === 0 && (
                 <p className="mt-4 rounded-lg border border-amber-400/30 bg-amber-400/5 px-4 py-3 text-sm text-amber-200">
                   None of {leaderFirst}&rsquo;s summaries in this stretch name a member, so everything below rests on

@@ -6,6 +6,8 @@ export interface PotentialLeadersResponse {
   window: PotentialLeadersWindow;
   leader: { id: number; name: string | null };
   rosterCount: number;
+  /** 'attendance' means CCB could not be reached and the list is who attended. */
+  rosterSource: 'cache' | 'ccb' | 'attendance';
   hasCcbGroup: boolean;
   report: PotentialLeadersReport;
 }
