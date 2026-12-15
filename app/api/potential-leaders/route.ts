@@ -14,30 +14,25 @@
  * meeting or miss one.
  */
 import { NextRequest, NextResponse } from 'next/server';
-import { DateTime } from 'luxon';
 import { verifyAdminAccess } from '../../../lib/auth-middleware';
 import { createServiceSupabaseClient } from '../../../lib/server-supabase';
 import { createCCBClient } from '../../../lib/ccb/ccb-client';
 import { fetchAllRows, fetchAllRowsIn } from '../../../lib/fetchAllRows';
-import { composeSubmittedNotes } from '../../../lib/circleNotes';
 import {
-  occurrenceNotes,
-  occurrencePrayerRequests,
-  occurrenceTopic,
-  type OccurrenceRawPayload,
-} from '../../../lib/circleOccurrences';
-import { splitLegacyRosterAdditions } from '../../../lib/circle-leader-toolkit/notes-formatter';
-import {
-  buildPotentialLeadersReport,
-  resolvePotentialLeadersWindow,
-  type CandidateRosterMember,
-  type HeldMeeting,
-  type SummaryText,
-} from '../../../lib/potentialLeaders';
+  assembleCircleHistory,
+  leaderNamesOf,
+  rosterFromAttendance,
+  toRosterMembers,
+  withProfileBirthdays,
+  type FactRow,
+  type OccurrenceTextRow,
+  type RosterRow,
+  type RosterSource,
+  type SubmissionRow,
+} from '../../../lib/potentialLeadersData';
+import { buildPotentialLeadersReport, resolvePotentialLeadersWindow } from '../../../lib/potentialLeaders';
 
 export const dynamic = 'force-dynamic';
-
-const ZONE = 'America/Chicago';
 
 type LeaderRow = {
   id: number;
@@ -47,16 +42,6 @@ type LeaderRow = {
   ccb_event_ids: string[] | null;
   leader_type: string | null;
 };
-
-type FactRow = {
-  ccb_event_id: string;
-  occurrence_date: string;
-  ccb_individual_id: string;
-  attendee_name: string | null;
-  ccb_status: string | null;
-};
-
-type RosterSource = 'cache' | 'ccb' | 'attendance';
 
 /**
  * Pull the roster from CCB and cache it, for a circle nobody has cached yet.
@@ -110,52 +95,6 @@ async function fetchRosterFromCcb(
     added_at: null,
   }));
 }
-
-/**
- * Last resort when CCB cannot be reached: the people CCB's attendance record
- * names for this window. No birthdays, and it can include a visitor or someone
- * who has since left the group — the page says so.
- */
-function rosterFromAttendance(facts: FactRow[], windowStart: string): RosterRow[] {
-  const byId = new Map<string, RosterRow>();
-  for (const fact of facts) {
-    const id = String(fact.ccb_individual_id ?? '').trim();
-    const name = String(fact.attendee_name ?? '').trim();
-    if (!id || !name || String(fact.occurrence_date).slice(0, 10) < windowStart) continue;
-    const [first = '', ...rest] = name.split(/\s+/);
-    byId.set(id, { ccb_individual_id: id, first_name: first, last_name: rest.join(' '), full_name: name, birthday: null, added_at: null });
-  }
-  return Array.from(byId.values());
-}
-
-type SubmissionRow = {
-  occurrence: string;
-  did_not_meet: boolean | null;
-  topic: string | null;
-  notes: string | null;
-  prayer_requests: string | null;
-  dynamic_responses: unknown;
-  attendee_ccb_ids: unknown;
-};
-
-type OccurrenceRow = {
-  id: string;
-  meeting_date: string;
-  status: string | null;
-  topic: string | null;
-  notes: string | null;
-  prayer_requests: string | null;
-  raw_payload: OccurrenceRawPayload;
-};
-
-type RosterRow = {
-  ccb_individual_id: string | number;
-  first_name: string | null;
-  last_name: string | null;
-  full_name: string | null;
-  birthday: string | null;
-  added_at: string | null;
-};
 
 export async function GET(request: NextRequest) {
   const { isAdmin, user, error: authError } = await verifyAdminAccess(request);
@@ -211,7 +150,7 @@ export async function GET(request: NextRequest) {
           .order('occurrence')
           .order('id')
           .range(from, to)),
-      fetchAllRows<OccurrenceRow>((from, to) =>
+      fetchAllRows<OccurrenceTextRow>((from, to) =>
         supabase
           .from('circle_meeting_occurrences')
           .select('id, meeting_date, status, topic, notes, prayer_requests, raw_payload')
@@ -229,62 +168,7 @@ export async function GET(request: NextRequest) {
     ]);
     if (rosterRes.error) throw new Error(rosterRes.error.message);
 
-    const meetings: HeldMeeting[] = [];
-    const factsByDate = new Map<string, string[]>();
-    for (const fact of facts) {
-      // CCB reports no status today; honour an absence if it ever starts to.
-      const status = String(fact.ccb_status ?? '').toLowerCase();
-      if (status === 'absent' || status === 'no') continue;
-      const date = String(fact.occurrence_date ?? '').slice(0, 10);
-      const id = String(fact.ccb_individual_id ?? '').trim();
-      if (!date || !id) continue;
-      const list = factsByDate.get(date);
-      if (list) list.push(id);
-      else factsByDate.set(date, [id]);
-    }
-    for (const [date, attendeeIds] of factsByDate) meetings.push({ date, attendeeIds });
-
-    const summaryByDate = new Map<string, SummaryText>();
-    for (const row of submissions) {
-      if (row.did_not_meet) continue;
-      const date = DateTime.fromISO(row.occurrence, { zone: ZONE }).toISODate();
-      if (!date) continue;
-
-      const ids = Array.isArray(row.attendee_ccb_ids) ? row.attendee_ccb_ids : [];
-      const attendeeIds = ids.map((raw) => String(raw ?? '').trim()).filter(Boolean);
-      if (attendeeIds.length > 0) meetings.push({ date, attendeeIds });
-
-      const narrative = [row.topic, composeSubmittedNotes(row.notes, row.dynamic_responses)]
-        .map((part) => String(part ?? '').trim())
-        .filter(Boolean)
-        .join('\n');
-      const prayerRequests = String(row.prayer_requests ?? '').trim();
-      if (!narrative && !prayerRequests) continue;
-
-      const existing = summaryByDate.get(date);
-      summaryByDate.set(date, existing
-        ? {
-            date,
-            narrative: [existing.narrative, narrative].filter(Boolean).join('\n'),
-            prayerRequests: [existing.prayerRequests, prayerRequests].filter(Boolean).join('\n'),
-          }
-        : { date, narrative, prayerRequests });
-    }
-
-    // A summary filed straight in CCB (the Lead app) never made a submission
-    // row; its text only exists on the synced occurrence. Where both exist the
-    // submission wins — the occurrence is the same write-up after a round trip.
-    for (const occurrence of occurrences) {
-      if (occurrence.status === 'did_not_meet' || summaryByDate.has(occurrence.meeting_date)) continue;
-      const notes = splitLegacyRosterAdditions(occurrenceNotes(occurrence)).notes;
-      const narrative = [occurrenceTopic(occurrence), notes]
-        .map((part) => String(part ?? '').trim())
-        .filter(Boolean)
-        .join('\n');
-      const prayerRequests = occurrencePrayerRequests(occurrence) ?? '';
-      if (!narrative && !prayerRequests) continue;
-      summaryByDate.set(occurrence.meeting_date, { date: occurrence.meeting_date, narrative, prayerRequests });
-    }
+    const { meetings, summaries } = assembleCircleHistory({ facts, submissions, occurrences });
 
     let rosterRows = (rosterRes.data ?? []) as RosterRow[];
     let rosterSource: RosterSource = 'cache';
@@ -315,26 +199,19 @@ export async function GET(request: NextRequest) {
             .order('ccb_individual_id')
             .range(from, to),
       ).catch((): Array<{ ccb_individual_id: string | number; birthday: string | null }> => []);
-      const birthdayById = new Map<string, string | null>(
-        profiles.map((p) => [String(p.ccb_individual_id), p.birthday]));
-      rosterRows = rosterRows.map((row) =>
-        String(row.birthday ?? '').trim() ? row : { ...row, birthday: birthdayById.get(String(row.ccb_individual_id)) ?? null });
+      rosterRows = withProfileBirthdays(
+        rosterRows,
+        new Map(profiles.map((p): [string, string | null] => [String(p.ccb_individual_id), p.birthday])),
+      );
     }
 
-    const roster: CandidateRosterMember[] = rosterRows.map((row) => ({
-      ccbId: String(row.ccb_individual_id),
-      firstName: row.first_name || '',
-      lastName: row.last_name || '',
-      fullName: row.full_name || `${row.first_name || ''} ${row.last_name || ''}`.trim(),
-      birthday: row.birthday,
-      addedAt: row.added_at,
-    }));
+    const roster = toRosterMembers(rosterRows);
 
     const report = buildPotentialLeadersReport({
       roster,
       meetings,
-      summaries: Array.from(summaryByDate.values()),
-      leaderNames: [leader.name, leader.additional_leader_name].filter((n): n is string => !!n && !!n.trim()),
+      summaries,
+      leaderNames: leaderNamesOf(leader),
       windowStart: window.windowStart,
       today: window.today,
     });
