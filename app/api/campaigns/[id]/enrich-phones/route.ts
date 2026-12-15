@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { DateTime } from 'luxon';
 import { requireRadiusAdmin } from '../../../../../lib/auth-middleware';
 import { createServiceSupabaseClient, getUserFromAuthHeader } from '../../../../../lib/server-supabase';
 import { createCCBClient } from '../../../../../lib/ccb/ccb-client';
@@ -7,6 +8,8 @@ import { normalizePhone } from '../../../../../lib/phoneUtils';
 import { fetchAllRowsIn } from '../../../../../lib/fetchAllRows';
 
 export const dynamic = 'force-dynamic';
+
+const LOOKUP_RECHECK_DAYS = 7;
 
 // POST /api/campaigns/[id]/enrich-phones
 // For campaign people still missing a phone number, first reuses any number
@@ -124,8 +127,32 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
   }
   const fromRadius = enriched;
 
-  if (needCcb.length === 0) {
-    return NextResponse.json({ enriched, total: missing.length, fromRadius, fromCcb: 0 });
+  // Skip anyone CCB was already asked about recently: if their profile had no
+  // phone then, it almost certainly still doesn't. Read separately so the route
+  // keeps working, without the skip, until the phone_lookup_at migration runs.
+  let canStamp = true;
+  const recentlyChecked = new Set<string>();
+  if (needCcb.length > 0) {
+    const since = DateTime.now().minus({ days: LOOKUP_RECHECK_DAYS }).toUTC().toISO()!;
+    try {
+      const checked = await fetchAllRowsIn(needCcb.map((p) => String(p.id)), (chunk, from, to) =>
+        supabase
+          .from('follow_up_campaign_people')
+          .select('id')
+          .in('id', chunk)
+          .gte('phone_lookup_at', since)
+          .order('id')
+          .range(from, to));
+      for (const row of checked as Array<{ id: string | number }>) recentlyChecked.add(String(row.id));
+    } catch (err) {
+      canStamp = false;
+      console.warn('[enrich-phones] phone_lookup_at unavailable, checking everyone:', err instanceof Error ? err.message : err);
+    }
+  }
+  const toFetch = needCcb.filter((p) => !recentlyChecked.has(String(p.id)));
+
+  if (toFetch.length === 0) {
+    return NextResponse.json({ enriched, total: missing.length, fromRadius, fromCcb: 0, skippedRecent: recentlyChecked.size });
   }
 
   const ctx = await getCCBRequestContext(req, {
@@ -135,7 +162,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
   });
   const ccb = createCCBClient(ctx);
 
-  for (const person of needCcb) {
+  for (const person of toFetch) {
     if (!person.ccb_individual_id) continue;
 
     try {
@@ -145,9 +172,14 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
       const birthdate = profile?.birthday?.trim() || null;
 
       // A phone already filled from RADIUS above is kept; CCB adds the birthday.
+      // A profile CCB returned is stamped even when it had no phone, which is
+      // the point. No profile (an error or rate limit; the client returns
+      // null for both) isn't stamped, so it's retried next time.
       const keepPhones = filledLocally.has(person.id);
-      if ((!keepPhones && (phone || mobilePhone)) || birthdate) {
+      const stamp = canStamp && profile != null;
+      if ((!keepPhones && (phone || mobilePhone)) || birthdate || stamp) {
         const update: Record<string, string | null> = {};
+        if (stamp) update.phone_lookup_at = new Date().toISOString();
         if (!keepPhones && (phone || mobilePhone)) {
           update.phone = phone;
           update.mobile_phone = mobilePhone;
@@ -169,5 +201,5 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
     await new Promise(r => setTimeout(r, 300));
   }
 
-  return NextResponse.json({ enriched, total: missing.length, fromRadius, fromCcb: enriched - fromRadius });
+  return NextResponse.json({ enriched, total: missing.length, fromRadius, fromCcb: enriched - fromRadius, skippedRecent: recentlyChecked.size });
 }

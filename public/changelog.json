@@ -7,7 +7,7 @@
     "type": "improvement",
     "category": "Campaigns",
     "page": "/campaigns",
-    "description": "After a Reconcile, campaign people with no phone number are first matched against numbers RADIUS already has for them, from other campaigns or a circle roster, before asking CCB one person at a time. Those people get their number right away instead of waiting on the slow CCB lookup. Anyone we still have no birthday for is still checked in CCB, so the under-18 texting safeguard keeps working."
+    "description": "After a Reconcile, campaign people with no phone number are first matched against numbers RADIUS already has for them, from other campaigns or a circle roster, before asking CCB one person at a time. Those people get their number right away instead of waiting on the slow CCB lookup. Anyone we still have no birthday for is still checked in CCB, so the under-18 texting safeguard keeps working. People CCB has no phone for are now only re-checked once a week, so a Reconcile no longer waits on the same dead-end lookups every time."
   },
   {
     "date": "2026-12-15",
