@@ -8,7 +8,7 @@ import { usePotentialLeadersOverview, type OverviewQuery } from '../../hooks/use
 
 function Report() {
   const [query, setQuery] = useState<OverviewQuery>({ window: '6m', campus: '', acpd: '', circleType: '' });
-  const { data, loading, error, reload } = usePotentialLeadersOverview(query);
+  const { data, loading, refreshing, error, reload, refresh } = usePotentialLeadersOverview(query);
   return (
     <PotentialLeadersOverview
       data={data}
@@ -17,6 +17,8 @@ function Report() {
       query={query}
       onQueryChange={setQuery}
       onRetry={reload}
+      refreshing={refreshing}
+      onRefresh={refresh}
     />
   );
 }

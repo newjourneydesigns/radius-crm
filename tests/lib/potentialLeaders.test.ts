@@ -3,6 +3,7 @@ import {
   ageFromBirthday,
   buildPotentialLeadersReport,
   filterOverviewByTier,
+  narrowOverview,
   overviewToCsv,
   resolvePotentialLeadersWindow,
   type OverviewCircle,
@@ -303,6 +304,21 @@ describe('all-circles overview helpers', () => {
     leaderId, leaderName, campus, acpd: 'Pat Lowe', circleType: "Men's", status: 'active',
     rosterSource: 'cache', rosterCount: 8, meetingsInWindow: 12, summariesInWindow: 6,
     summariesNamingMembers: 2, enoughData: true, people,
+  });
+
+  it('narrows the saved report by campus without losing the filter menus', () => {
+    const saved = {
+      window: '6m' as const, windowStart: WINDOW_START, today: TODAY,
+      options: { campuses: ['Denton', 'Flower Mound'], acpds: ['Pat Lowe'], circleTypes: ["Men's"] },
+      circles: [circle(1, 'Zed Young', 'Flower Mound', []), circle(3, 'Lee Park', 'Denton', [])],
+      generatedAt: '2026-12-15T11:40:00.000Z',
+    };
+    const narrowed = narrowOverview(saved, { campus: 'Denton', acpd: '', circleType: '' });
+    expect(narrowed.circles.map((c) => c.leaderName)).toEqual(['Lee Park']);
+    expect(narrowed.options.campuses).toEqual(['Denton', 'Flower Mound']);
+    expect(narrowed.generatedAt).toBe(saved.generatedAt);
+    expect(narrowOverview(saved, {}).circles).toHaveLength(2);
+    expect(narrowOverview(saved, { acpd: 'Someone Else' }).circles).toHaveLength(0);
   });
 
   it('orders circles by campus then leader, not by who scores highest', () => {

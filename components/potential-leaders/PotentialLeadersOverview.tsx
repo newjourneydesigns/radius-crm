@@ -132,8 +132,50 @@ function downloadCsv(csv: string, today: string) {
   URL.revokeObjectURL(url);
 }
 
+/** ", built today at 5:41 AM" — or nothing when the time is missing. */
+function savedLabel(generatedAt: string | undefined): string {
+  const at = generatedAt ? DateTime.fromISO(generatedAt).setZone('America/Chicago') : null;
+  if (!at || !at.isValid) return '';
+  const now = DateTime.now().setZone('America/Chicago');
+  const day = at.hasSame(now, 'day')
+    ? 'today'
+    : at.hasSame(now.minus({ days: 1 }), 'day') ? 'yesterday' : `on ${at.toFormat('MMM d')}`;
+  return `, built ${day} at ${at.toFormat('h:mm a')}`;
+}
+
+/** The shape of the page while it loads: circle header, then a few name rows. */
+function ReportSkeleton() {
+  return (
+    <div className="mt-6" role="status" aria-busy="true">
+      <p className="text-xs text-slate-500">Loading the report…</p>
+      <div className="mt-4 animate-pulse space-y-6">
+        {[3, 2, 4].map((rows, block) => (
+          <div key={block} className="rounded-xl border border-zinc-700/70 bg-zinc-800/30 p-4">
+            <div className="flex items-center justify-between gap-4">
+              <div className="space-y-2">
+                <div className="h-4 w-40 rounded bg-zinc-700/70" />
+                <div className="h-3 w-56 max-w-full rounded bg-zinc-700/40" />
+              </div>
+              <div className="h-3 w-24 rounded bg-zinc-700/40" />
+            </div>
+            <div className="mt-4 space-y-3">
+              {Array.from({ length: rows }, (_, row) => (
+                <div key={row} className="flex items-center gap-3">
+                  <div className="h-3.5 w-32 rounded bg-zinc-700/60" />
+                  <div className="h-5 w-20 rounded-full bg-zinc-700/40" />
+                  <div className="hidden h-3 flex-1 rounded bg-zinc-700/30 sm:block" />
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export default function PotentialLeadersOverview({
-  data, loading, error, query, onQueryChange, onRetry,
+  data, loading, refreshing, error, query, onQueryChange, onRetry, onRefresh,
 }: {
   data: OverviewData | null;
   loading: boolean;
@@ -141,6 +183,9 @@ export default function PotentialLeadersOverview({
   query: OverviewQuery;
   onQueryChange: (next: OverviewQuery) => void;
   onRetry: () => void;
+  /** True while the server rebuilds the saved report. */
+  refreshing: boolean;
+  onRefresh: () => void;
 }) {
   const [tier, setTier] = useState<OverviewTier>('all');
   const [search, setSearch] = useState('');
@@ -234,13 +279,7 @@ export default function PotentialLeadersOverview({
         </button>
       </div>
 
-      {loading && !data && (
-        <div className="mt-8 space-y-3" aria-busy="true">
-          {[0, 1, 2].map((i) => (
-            <div key={i} className="h-24 animate-pulse rounded-xl border border-zinc-700 bg-zinc-800/40" />
-          ))}
-        </div>
-      )}
+      {loading && !data && <ReportSkeleton />}
 
       {error && (
         <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
@@ -257,6 +296,21 @@ export default function PotentialLeadersOverview({
             {peopleCount} {peopleCount === 1 ? 'person' : 'people'} in {listed.length} of {circles.length} circle
             {circles.length === 1 ? '' : 's'}, since {DateTime.fromISO(data.windowStart).toFormat('MMM d, yyyy')}.
             Grouped by circle and ordered by campus; circles are not ranked against each other.
+          </p>
+          <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
+            <span>
+              {refreshing
+                ? 'Scoring every circle again. This can take a little while.'
+                : `Saved report${savedLabel(data.generatedAt)}. It is rebuilt every morning.`}
+            </span>
+            <button
+              type="button"
+              onClick={onRefresh}
+              disabled={loading}
+              className="font-medium text-vc-300 underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-vc-400 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {refreshing ? 'Refreshing…' : 'Refresh now'}
+            </button>
           </p>
 
           {circles.length === 0 ? (

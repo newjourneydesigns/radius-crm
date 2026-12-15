@@ -693,6 +693,27 @@ export interface PotentialLeadersOverview {
   /** Every value the filters can offer, regardless of what is selected. */
   options: { campuses: string[]; acpds: string[]; circleTypes: string[] };
   circles: OverviewCircle[];
+  /** When this report was built. It is saved and reused, not rebuilt per view. */
+  generatedAt?: string;
+}
+
+/**
+ * The saved report holds every circle; campus, ACPD and circle type are
+ * applied when it is read. The filter menus keep every value.
+ */
+export function narrowOverview(
+  overview: PotentialLeadersOverview,
+  filters: { campus?: string; acpd?: string; circleType?: string },
+): PotentialLeadersOverview {
+  const { campus, acpd, circleType } = filters;
+  if (!campus && !acpd && !circleType) return overview;
+  return {
+    ...overview,
+    circles: overview.circles.filter((circle) =>
+      (!campus || circle.campus === campus) &&
+      (!acpd || circle.acpd === acpd) &&
+      (!circleType || circle.circleType === circleType)),
+  };
 }
 
 export type OverviewTier = 'all' | 'strong' | 'watch';
